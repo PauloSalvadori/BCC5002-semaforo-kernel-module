@@ -1,0 +1,2 @@
+obj-m += semaforo_driver.o
+ccflags-y := -Wall

@@ -1,0 +1,24 @@
+# Kernel build artifacts
+*.o
+*.ko
+*.mod
+*.mod.c
+*.mod.o
+*.symvers
+*.order
+*.cmd
+*.dwo
+.tmp_versions/
+.cache.mk
+modules.order
+Module.symvers
+
+# User-space binaries
+user/*.out
+user/semaforo_cli
+
+# Editor / OS files
+.vscode/
+*.swp
+*~
+.DS_Store
