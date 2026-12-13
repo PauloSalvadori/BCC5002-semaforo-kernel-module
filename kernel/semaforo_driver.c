@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * semaforo_driver.c - Driver de dispositivo de caractere virtual para controle
- * de um semáforo de trânsito (Projeto BCC5002 - Sistemas Operacionais).
+ * de um semáforo de trânsito (Projeto de BCC5002 - Sistemas Operacionais - UTFPR).
  */
 
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
@@ -10,15 +10,21 @@
 #include <linux/device.h>
 #include <linux/fs.h>
 #include <linux/init.h>
+#include <linux/jiffies.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/proc_fs.h>
+#include <linux/seq_file.h>
+#include <linux/spinlock.h>
 #include <linux/string.h>
+#include <linux/timer.h>
 #include <linux/uaccess.h>
 #include <linux/version.h>
 
 #define DEVICE_NAME "semaforo"
 #define CLASS_NAME  "semaforo_class"
+#define PROC_NAME   "semaforo"
 
 #define DEFAULT_GREEN_SEC  5U
 #define DEFAULT_YELLOW_SEC 2U
@@ -27,21 +33,17 @@
 #define MAX_DURATION_SEC   3600U
 
 #define CMD_BUF_SIZE  64
-#define READ_BUF_SIZE 256
+#define READ_BUF_SIZE 640
 
+/* Estados possíveis do ciclo do semáforo. */
 enum semaforo_state {
 	SEMAFORO_VERDE = 0,
 	SEMAFORO_AMARELO,
 	SEMAFORO_VERMELHO,
 };
 
-struct semaforo_dev {
-	dev_t dev_num;
-	struct cdev cdev;
-	struct class *class;
-	struct device *device;
-	struct mutex lock;
-
+/* Cópia consistente do estado e estatísticas para leitura sem lock prolongado. */
+struct semaforo_snapshot {
 	enum semaforo_state state;
 	bool running;
 
@@ -50,8 +52,51 @@ struct semaforo_dev {
 	unsigned int red_sec;
 
 	unsigned long transitions;
+	unsigned long green_to_yellow;
+	unsigned long yellow_to_red;
+	unsigned long red_to_green;
+	unsigned long completed_cycles;
+
 	unsigned long total_opens;
 	int active_opens;
+	unsigned long dev_reads;
+	unsigned long proc_reads;
+	unsigned long dev_writes;
+	unsigned long proc_writes;
+};
+
+struct semaforo_dev {
+	dev_t dev_num;
+	struct cdev cdev;
+	struct class *class;
+	struct device *device;
+	struct proc_dir_entry *proc_entry;
+
+	/* cmd_mutex serializa comandos de escrita; state_lock protege estado e timer. */
+	struct mutex cmd_mutex;
+	spinlock_t state_lock;
+	struct timer_list timer;
+
+	enum semaforo_state state;
+	bool running;
+	bool exiting;
+
+	unsigned int green_sec;
+	unsigned int yellow_sec;
+	unsigned int red_sec;
+
+	unsigned long transitions;
+	unsigned long green_to_yellow;
+	unsigned long yellow_to_red;
+	unsigned long red_to_green;
+	unsigned long completed_cycles;
+
+	unsigned long total_opens;
+	int active_opens;
+	unsigned long dev_reads;
+	unsigned long proc_reads;
+	unsigned long dev_writes;
+	unsigned long proc_writes;
 };
 
 static struct semaforo_dev semaforo;
@@ -70,15 +115,63 @@ static const char *semaforo_state_name(enum semaforo_state state)
 	}
 }
 
-static const char *semaforo_effective_state(const struct semaforo_dev *dev)
+static const char *semaforo_effective_state(bool running,
+					    enum semaforo_state state)
 {
-	if (!dev->running)
+	if (!running)
 		return "PAUSADO";
 
-	return semaforo_state_name(dev->state);
+	return semaforo_state_name(state);
 }
 
-static void semaforo_reset_defaults(struct semaforo_dev *dev)
+static unsigned int semaforo_state_duration_sec(const struct semaforo_dev *dev,
+						enum semaforo_state state)
+{
+	switch (state) {
+	case SEMAFORO_VERDE:
+		return dev->green_sec;
+	case SEMAFORO_AMARELO:
+		return dev->yellow_sec;
+	case SEMAFORO_VERMELHO:
+		return dev->red_sec;
+	default:
+		return DEFAULT_GREEN_SEC;
+	}
+}
+
+/*
+ * Agenda o próximo disparo do timer para a duração do sinal atual.
+ * Deve ser chamada com dev->state_lock retido.
+ */
+static void semaforo_arm_timer_locked(struct semaforo_dev *dev)
+{
+	unsigned int sec = semaforo_state_duration_sec(dev, dev->state);
+	unsigned long delay = msecs_to_jiffies(sec * 1000U);
+
+	if (delay == 0)
+		delay = 1;
+
+	mod_timer(&dev->timer, jiffies + delay);
+}
+
+/*
+ * Cancela (ou encerra permanentemente, se shutdown=true) o timer de forma síncrona.
+ * Deve ser chamada sem dev->state_lock retido para evitar deadlock com o callback.
+ */
+static void semaforo_stop_timer_sync(struct timer_list *timer, bool shutdown)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 2, 0)
+	if (shutdown)
+		timer_shutdown_sync(timer);
+	else
+		timer_delete_sync(timer);
+#else
+	(void)shutdown;
+	del_timer_sync(timer);
+#endif
+}
+
+static void semaforo_reset_defaults_locked(struct semaforo_dev *dev)
 {
 	dev->state = SEMAFORO_VERDE;
 	dev->running = false;
@@ -86,10 +179,62 @@ static void semaforo_reset_defaults(struct semaforo_dev *dev)
 	dev->yellow_sec = DEFAULT_YELLOW_SEC;
 	dev->red_sec = DEFAULT_RED_SEC;
 	dev->transitions = 0;
+	dev->green_to_yellow = 0;
+	dev->yellow_to_red = 0;
+	dev->red_to_green = 0;
+	dev->completed_cycles = 0;
 }
 
-static int semaforo_apply_duration(const char *cmd, const char *prefix,
-				   unsigned int *target, const char *label)
+/* Callback do timer (contexto atômico/softirq): avança VERDE -> AMARELO -> VERMELHO -> VERDE. */
+static void semaforo_timer_cb(struct timer_list *t)
+{
+	struct semaforo_dev *dev = container_of(t, struct semaforo_dev, timer);
+	unsigned long flags;
+	enum semaforo_state prev_state;
+	enum semaforo_state next_state;
+
+	spin_lock_irqsave(&dev->state_lock, flags);
+
+	if (!dev->running || dev->exiting) {
+		spin_unlock_irqrestore(&dev->state_lock, flags);
+		return;
+	}
+
+	prev_state = dev->state;
+	switch (prev_state) {
+	case SEMAFORO_VERDE:
+		next_state = SEMAFORO_AMARELO;
+		dev->green_to_yellow++;
+		break;
+	case SEMAFORO_AMARELO:
+		next_state = SEMAFORO_VERMELHO;
+		dev->yellow_to_red++;
+		break;
+	case SEMAFORO_VERMELHO:
+	default:
+		next_state = SEMAFORO_VERDE;
+		dev->red_to_green++;
+		dev->completed_cycles++;
+		break;
+	}
+
+	dev->state = next_state;
+	dev->transitions++;
+	semaforo_arm_timer_locked(dev);
+
+	spin_unlock_irqrestore(&dev->state_lock, flags);
+
+	pr_info("transicao automatica: %s -> %s\n",
+		semaforo_state_name(prev_state),
+		semaforo_state_name(next_state));
+}
+
+/*
+ * Interpreta comandos "prefix<valor>" e valida o intervalo [MIN, MAX].
+ * Retorna 1 se correspondeu ao prefixo, 0 caso contrário ou -EINVAL se inválido.
+ */
+static int semaforo_parse_duration(const char *cmd, const char *prefix,
+				   unsigned int *out_val)
 {
 	size_t prefix_len = strlen(prefix);
 	unsigned int val;
@@ -108,11 +253,14 @@ static int semaforo_apply_duration(const char *cmd, const char *prefix,
 	if (val < MIN_DURATION_SEC || val > MAX_DURATION_SEC)
 		return -EINVAL;
 
-	*target = val;
-	pr_info("duracao do sinal %s configurada para %u s\n", label, val);
+	*out_val = val;
 	return 1;
 }
 
+/*
+ * Executa comandos de controle e configuração sobre o semáforo.
+ * Deve ser chamada com semaforo.cmd_mutex retido.
+ */
 static int semaforo_apply_command(const char *cmd)
 {
 	struct {
@@ -124,122 +272,161 @@ static int semaforo_apply_command(const char *cmd)
 		{ "yellow=", &semaforo.yellow_sec, "amarelo" },
 		{ "red=",    &semaforo.red_sec,    "vermelho" },
 	};
+	unsigned long flags;
 	size_t i;
-	int ret;
 
 	if (strcmp(cmd, "start") == 0) {
-		if (!semaforo.running) {
+		bool started = false;
+		enum semaforo_state cur_state;
+
+		spin_lock_irqsave(&semaforo.state_lock, flags);
+		cur_state = semaforo.state;
+		if (!semaforo.running && !semaforo.exiting) {
 			semaforo.running = true;
-			semaforo.transitions++;
-			pr_info("ciclo iniciado (estado=%s)\n",
-				semaforo_state_name(semaforo.state));
+			semaforo_arm_timer_locked(&semaforo);
+			started = true;
 		}
+		spin_unlock_irqrestore(&semaforo.state_lock, flags);
+
+		if (started)
+			pr_info("ciclo iniciado (estado=%s)\n",
+				semaforo_state_name(cur_state));
 		return 0;
 	}
 
 	if (strcmp(cmd, "pause") == 0) {
-		if (semaforo.running) {
-			semaforo.running = false;
+		bool was_running;
+		enum semaforo_state last_state;
+
+		spin_lock_irqsave(&semaforo.state_lock, flags);
+		was_running = semaforo.running;
+		semaforo.running = false;
+		last_state = semaforo.state;
+		spin_unlock_irqrestore(&semaforo.state_lock, flags);
+
+		if (was_running) {
+			/* Nunca chamar timer_delete_sync com state_lock retido. */
+			semaforo_stop_timer_sync(&semaforo.timer, false);
 			pr_info("ciclo pausado (ultimo estado=%s)\n",
-				semaforo_state_name(semaforo.state));
+				semaforo_state_name(last_state));
 		}
 		return 0;
 	}
 
 	if (strcmp(cmd, "reset") == 0) {
-		semaforo_reset_defaults(&semaforo);
+		spin_lock_irqsave(&semaforo.state_lock, flags);
+		semaforo.running = false;
+		spin_unlock_irqrestore(&semaforo.state_lock, flags);
+
+		semaforo_stop_timer_sync(&semaforo.timer, false);
+
+		spin_lock_irqsave(&semaforo.state_lock, flags);
+		semaforo_reset_defaults_locked(&semaforo);
+		spin_unlock_irqrestore(&semaforo.state_lock, flags);
+
 		pr_info("semaforo reiniciado para configuracao padrao\n");
 		return 0;
 	}
 
 	for (i = 0; i < ARRAY_SIZE(duration_cmds); i++) {
-		ret = semaforo_apply_duration(cmd, duration_cmds[i].prefix,
-					      duration_cmds[i].target,
-					      duration_cmds[i].label);
+		unsigned int val = 0;
+		int ret = semaforo_parse_duration(cmd, duration_cmds[i].prefix,
+						  &val);
 		if (ret < 0)
 			return ret;
-		if (ret > 0)
+		if (ret > 0) {
+			spin_lock_irqsave(&semaforo.state_lock, flags);
+			*duration_cmds[i].target = val;
+			spin_unlock_irqrestore(&semaforo.state_lock, flags);
+
+			pr_info("duracao do sinal %s configurada para %u s\n",
+				duration_cmds[i].label, val);
 			return 0;
+		}
 	}
 
 	return -EINVAL;
 }
 
-static int semaforo_open(struct inode *inode, struct file *filp)
+/* Captura snapshot atômico do dispositivo e contabiliza leituras quando indicado. */
+static void semaforo_take_snapshot(struct semaforo_snapshot *snap,
+				   bool count_dev_read,
+				   bool count_proc_read)
 {
-	if (mutex_lock_interruptible(&semaforo.lock))
-		return -ERESTARTSYS;
+	unsigned long flags;
 
-	semaforo.active_opens++;
-	semaforo.total_opens++;
-	pr_info("dispositivo aberto (ativas=%d, total=%lu)\n",
-		semaforo.active_opens, semaforo.total_opens);
+	spin_lock_irqsave(&semaforo.state_lock, flags);
 
-	mutex_unlock(&semaforo.lock);
-	return 0;
+	if (count_dev_read)
+		semaforo.dev_reads++;
+	if (count_proc_read)
+		semaforo.proc_reads++;
+
+	snap->state = semaforo.state;
+	snap->running = semaforo.running;
+	snap->green_sec = semaforo.green_sec;
+	snap->yellow_sec = semaforo.yellow_sec;
+	snap->red_sec = semaforo.red_sec;
+	snap->transitions = semaforo.transitions;
+	snap->green_to_yellow = semaforo.green_to_yellow;
+	snap->yellow_to_red = semaforo.yellow_to_red;
+	snap->red_to_green = semaforo.red_to_green;
+	snap->completed_cycles = semaforo.completed_cycles;
+	snap->total_opens = semaforo.total_opens;
+	snap->active_opens = semaforo.active_opens;
+	snap->dev_reads = semaforo.dev_reads;
+	snap->proc_reads = semaforo.proc_reads;
+	snap->dev_writes = semaforo.dev_writes;
+	snap->proc_writes = semaforo.proc_writes;
+
+	spin_unlock_irqrestore(&semaforo.state_lock, flags);
 }
 
-static int semaforo_release(struct inode *inode, struct file *filp)
+/* Formata o relatório textual compartilhado entre /dev/semaforo e /proc/semaforo. */
+static int semaforo_format_status(char *buf, size_t size,
+				  const struct semaforo_snapshot *snap)
 {
-	mutex_lock(&semaforo.lock);
+	unsigned long total_reads = snap->dev_reads + snap->proc_reads;
+	unsigned long total_writes = snap->dev_writes + snap->proc_writes;
 
-	if (semaforo.active_opens > 0)
-		semaforo.active_opens--;
-
-	pr_info("dispositivo fechado (ativas=%d)\n", semaforo.active_opens);
-
-	mutex_unlock(&semaforo.lock);
-	return 0;
+	return scnprintf(buf, size,
+			 "Estado: %s\n"
+			 "Sinal atual: %s\n"
+			 "Ciclo: %s\n"
+			 "Duracoes (s): verde=%u, amarelo=%u, vermelho=%u\n"
+			 "Transicoes: %lu (verde->amarelo=%lu, amarelo->vermelho=%lu, vermelho->verde=%lu)\n"
+			 "Ciclos completos: %lu\n"
+			 "Aberturas (/dev): total=%lu, ativas=%d\n"
+			 "Leituras: total=%lu (dev=%lu, proc=%lu)\n"
+			 "Escritas: total=%lu (dev=%lu, proc=%lu)\n",
+			 semaforo_effective_state(snap->running, snap->state),
+			 semaforo_state_name(snap->state),
+			 snap->running ? "ATIVO" : "PAUSADO",
+			 snap->green_sec,
+			 snap->yellow_sec,
+			 snap->red_sec,
+			 snap->transitions,
+			 snap->green_to_yellow,
+			 snap->yellow_to_red,
+			 snap->red_to_green,
+			 snap->completed_cycles,
+			 snap->total_opens,
+			 snap->active_opens,
+			 total_reads,
+			 snap->dev_reads,
+			 snap->proc_reads,
+			 total_writes,
+			 snap->dev_writes,
+			 snap->proc_writes);
 }
 
-static ssize_t semaforo_read(struct file *filp, char __user *buf,
-			     size_t count, loff_t *ppos)
-{
-	char out[READ_BUF_SIZE];
-	int len;
-	size_t to_copy;
-
-	if (!buf)
-		return -EFAULT;
-
-	if (mutex_lock_interruptible(&semaforo.lock))
-		return -ERESTARTSYS;
-
-	len = scnprintf(out, sizeof(out),
-			"Estado: %s\n"
-			"Sinal atual: %s\n"
-			"Ciclo: %s\n"
-			"Duracoes (s): verde=%u, amarelo=%u, vermelho=%u\n"
-			"Transicoes: %lu\n"
-			"Aberturas: total=%lu, ativas=%d\n",
-			semaforo_effective_state(&semaforo),
-			semaforo_state_name(semaforo.state),
-			semaforo.running ? "ATIVO" : "PAUSADO",
-			semaforo.green_sec,
-			semaforo.yellow_sec,
-			semaforo.red_sec,
-			semaforo.transitions,
-			semaforo.total_opens,
-			semaforo.active_opens);
-
-	mutex_unlock(&semaforo.lock);
-
-	if (*ppos < 0 || *ppos >= len)
-		return 0;
-
-	to_copy = min(count, (size_t)(len - *ppos));
-	if (copy_to_user(buf, out + *ppos, to_copy))
-		return -EFAULT;
-
-	*ppos += to_copy;
-	return (ssize_t)to_copy;
-}
-
-static ssize_t semaforo_write(struct file *filp, const char __user *buf,
-			      size_t count, loff_t *ppos)
+/* Fluxo comum de escrita para /dev/semaforo e /proc/semaforo. */
+static ssize_t semaforo_handle_write(const char __user *buf, size_t count,
+				     bool is_proc)
 {
 	char kbuf[CMD_BUF_SIZE];
 	char *cmd;
+	unsigned long flags;
 	int ret;
 
 	if (!buf)
@@ -256,18 +443,92 @@ static ssize_t semaforo_write(struct file *filp, const char __user *buf,
 	if (*cmd == '\0')
 		return -EINVAL;
 
-	if (mutex_lock_interruptible(&semaforo.lock))
+	if (mutex_lock_interruptible(&semaforo.cmd_mutex))
 		return -ERESTARTSYS;
 
+	spin_lock_irqsave(&semaforo.state_lock, flags);
+	if (is_proc)
+		semaforo.proc_writes++;
+	else
+		semaforo.dev_writes++;
+	spin_unlock_irqrestore(&semaforo.state_lock, flags);
+
 	ret = semaforo_apply_command(cmd);
-	mutex_unlock(&semaforo.lock);
+	mutex_unlock(&semaforo.cmd_mutex);
 
 	if (ret < 0) {
-		pr_warn("comando invalido recebido: '%s'\n", cmd);
+		pr_warn("comando invalido recebido (%s): '%s'\n",
+			is_proc ? "/proc" : "/dev", cmd);
 		return ret;
 	}
 
 	return (ssize_t)count;
+}
+
+static int semaforo_open(struct inode *inode, struct file *filp)
+{
+	unsigned long flags;
+	unsigned long total;
+	int active;
+
+	spin_lock_irqsave(&semaforo.state_lock, flags);
+	semaforo.active_opens++;
+	semaforo.total_opens++;
+	active = semaforo.active_opens;
+	total = semaforo.total_opens;
+	spin_unlock_irqrestore(&semaforo.state_lock, flags);
+
+	pr_info("dispositivo aberto (ativas=%d, total=%lu)\n", active, total);
+	return 0;
+}
+
+static int semaforo_release(struct inode *inode, struct file *filp)
+{
+	unsigned long flags;
+	int active;
+
+	spin_lock_irqsave(&semaforo.state_lock, flags);
+	if (semaforo.active_opens > 0)
+		semaforo.active_opens--;
+	active = semaforo.active_opens;
+	spin_unlock_irqrestore(&semaforo.state_lock, flags);
+
+	pr_info("dispositivo fechado (ativas=%d)\n", active);
+	return 0;
+}
+
+static ssize_t semaforo_read(struct file *filp, char __user *buf,
+			     size_t count, loff_t *ppos)
+{
+	struct semaforo_snapshot snap;
+	char out[READ_BUF_SIZE];
+	int len;
+	size_t to_copy;
+
+	if (!buf)
+		return -EFAULT;
+
+	if (*ppos < 0 || count == 0)
+		return 0;
+
+	semaforo_take_snapshot(&snap, *ppos == 0, false);
+	len = semaforo_format_status(out, sizeof(out), &snap);
+
+	if (*ppos >= len)
+		return 0;
+
+	to_copy = min(count, (size_t)(len - *ppos));
+	if (copy_to_user(buf, out + *ppos, to_copy))
+		return -EFAULT;
+
+	*ppos += to_copy;
+	return (ssize_t)to_copy;
+}
+
+static ssize_t semaforo_write(struct file *filp, const char __user *buf,
+			      size_t count, loff_t *ppos)
+{
+	return semaforo_handle_write(buf, count, false);
 }
 
 static const struct file_operations semaforo_fops = {
@@ -278,14 +539,53 @@ static const struct file_operations semaforo_fops = {
 	.write   = semaforo_write,
 };
 
+/* Callback seq_file para leitura formatada de /proc/semaforo. */
+static int semaforo_proc_show(struct seq_file *m, void *v)
+{
+	struct semaforo_snapshot snap;
+	char out[READ_BUF_SIZE];
+
+	semaforo_take_snapshot(&snap, false, true);
+	semaforo_format_status(out, sizeof(out), &snap);
+	seq_puts(m, out);
+	return 0;
+}
+
+static int semaforo_proc_open(struct inode *inode, struct file *filp)
+{
+	return single_open(filp, semaforo_proc_show, NULL);
+}
+
+static ssize_t semaforo_proc_write(struct file *filp, const char __user *buf,
+				   size_t count, loff_t *ppos)
+{
+	return semaforo_handle_write(buf, count, true);
+}
+
+static const struct proc_ops semaforo_proc_ops = {
+	.proc_open    = semaforo_proc_open,
+	.proc_read    = seq_read,
+	.proc_write   = semaforo_proc_write,
+	.proc_lseek   = seq_lseek,
+	.proc_release = single_release,
+};
+
 static int __init semaforo_init(void)
 {
 	int ret;
 
-	mutex_init(&semaforo.lock);
-	semaforo_reset_defaults(&semaforo);
+	mutex_init(&semaforo.cmd_mutex);
+	spin_lock_init(&semaforo.state_lock);
+	timer_setup(&semaforo.timer, semaforo_timer_cb, 0);
+
+	semaforo_reset_defaults_locked(&semaforo);
+	semaforo.exiting = false;
 	semaforo.total_opens = 0;
 	semaforo.active_opens = 0;
+	semaforo.dev_reads = 0;
+	semaforo.proc_reads = 0;
+	semaforo.dev_writes = 0;
+	semaforo.proc_writes = 0;
 
 	ret = alloc_chrdev_region(&semaforo.dev_num, 0, 1, DEVICE_NAME);
 	if (ret < 0) {
@@ -321,10 +621,21 @@ static int __init semaforo_init(void)
 		goto err_device;
 	}
 
-	pr_info("modulo carregado: /dev/%s (major=%d, minor=%d)\n",
-		DEVICE_NAME, MAJOR(semaforo.dev_num), MINOR(semaforo.dev_num));
+	semaforo.proc_entry = proc_create(PROC_NAME, 0666, NULL,
+					  &semaforo_proc_ops);
+	if (!semaforo.proc_entry) {
+		ret = -ENOMEM;
+		pr_err("falha ao criar /proc/%s\n", PROC_NAME);
+		goto err_proc;
+	}
+
+	pr_info("modulo carregado: /dev/%s (major=%d, minor=%d) e /proc/%s\n",
+		DEVICE_NAME, MAJOR(semaforo.dev_num), MINOR(semaforo.dev_num),
+		PROC_NAME);
 	return 0;
 
+err_proc:
+	device_destroy(semaforo.class, semaforo.dev_num);
 err_device:
 	class_destroy(semaforo.class);
 err_class:
@@ -332,17 +643,29 @@ err_class:
 err_cdev:
 	unregister_chrdev_region(semaforo.dev_num, 1);
 err_chrdev:
-	mutex_destroy(&semaforo.lock);
+	semaforo_stop_timer_sync(&semaforo.timer, true);
+	mutex_destroy(&semaforo.cmd_mutex);
 	return ret;
 }
 
 static void __exit semaforo_exit(void)
 {
+	unsigned long flags;
+
+	/* Remove as interfaces antes de encerrar o timer para drenar acessos ativos. */
+	proc_remove(semaforo.proc_entry);
 	device_destroy(semaforo.class, semaforo.dev_num);
 	class_destroy(semaforo.class);
 	cdev_del(&semaforo.cdev);
 	unregister_chrdev_region(semaforo.dev_num, 1);
-	mutex_destroy(&semaforo.lock);
+
+	spin_lock_irqsave(&semaforo.state_lock, flags);
+	semaforo.exiting = true;
+	semaforo.running = false;
+	spin_unlock_irqrestore(&semaforo.state_lock, flags);
+
+	semaforo_stop_timer_sync(&semaforo.timer, true);
+	mutex_destroy(&semaforo.cmd_mutex);
 
 	pr_info("modulo descarregado com sucesso\n");
 }
@@ -351,6 +674,6 @@ module_init(semaforo_init);
 module_exit(semaforo_exit);
 
 MODULE_LICENSE("GPL");
-MODULE_AUTHOR("Equipe BCC5002 - UTFPR");
+MODULE_AUTHOR("Pseudo-sabichões");
 MODULE_DESCRIPTION("Driver de caractere virtual para controlador de semaforo");
-MODULE_VERSION("0.1");
+MODULE_VERSION("0.2");
