@@ -63,7 +63,7 @@ Entre os dispositivos sugeridos, a equipe escolheu o **controlador de semáforo 
 
 ### 3.1 Ambiente e ferramentas
 
-* Sistema: Linux (testado no kernel PREENCHER: saída de `uname -r`), headers do kernel instalados (`linux-headers-$(uname -r)`).
+* Sistema: Ubuntu 24.04 com kernel Linux 7.0.0-44-generic e headers do kernel instalados (`linux-headers-$(uname -r)`), GCC 13.3.
 * Compilação do módulo com o sistema **Kbuild** do próprio kernel (`make -C /lib/modules/$(uname -r)/build M=$(PWD)/kernel modules`).
 * Programas de usuário compilados com `gcc -Wall -Wextra`.
 * Controle de versão com Git/GitHub; cada funcionalidade em uma *issue* e em commits separados.
@@ -180,11 +180,14 @@ Entradas rejeitadas são registradas com `pr_warn` no log do kernel.
 
 O **`cli_semaforo`** usa apenas `open`, `read`, `write`, `ioctl` e `close`. Sem argumentos, apresenta um menu interativo; com argumentos, executa subcomandos (`status`, `info`, `duracoes V A R`, `iniciar`, `pausar`, `reiniciar`, `zerar`, `enviar "<cmd>"`, `monitor N ms`). O subcomando `testar-erros` executa, contra o driver real, uma bateria que verifica se cada entrada inválida devolve o `errno` esperado e se o estado do dispositivo permanece inalterado.
 
-O **`teste_concorrencia`** cria *P* processos com *T* threads cada. Cada thread executa *M* iterações de `SET_DURACOES` (sempre com as três durações iguais), `GET_DURACOES`, `GET_STATUS`, escrita em `/dev` e em `/proc` e leitura de ambos. Durante o teste, as durações de 1 a 3 s fazem o timer trocar de sinal o tempo todo. O programa verifica:
+O **`teste_concorrencia`** inicia o ciclo e cria *P* processos com *T* threads cada. Durante *S* segundos, cada thread repete `SET_DURACOES` (sempre com as três durações iguais), `GET_DURACOES`, `GET_STATUS`, escrita em `/dev` e em `/proc` e leitura de ambos. As durações ficam entre 1 e 3 s e o teste dura pelo menos 4 s, então o callback do timer troca de sinal enquanto as threads usam o dispositivo. O número de iterações feitas por todas as threads é somado em memória compartilhada entre os processos (`mmap` com `MAP_SHARED` e soma atômica). O programa verifica:
 
 * que nenhuma leitura de durações encontra valores diferentes entre si (atomicidade da atualização);
 * invariantes do estado (`transições = soma das transições por tipo`, `ciclos completos = vermelho→verde`);
-* que os contadores finais são exatamente iguais ao número de operações feitas, isto é, que nenhum incremento foi perdido por condição de corrida.
+* que os contadores finais são exatamente iguais ao número de operações feitas, isto é, que nenhum incremento foi perdido por condição de corrida;
+* que houve ao menos uma troca de sinal pelo timer durante o teste.
+
+Uma primeira versão do teste usava um número fixo de iterações e terminava em menos de 1 s, antes da primeira troca de sinal, o que deixava de exercitar a concorrência com o timer. Por isso ele passou a ser limitado por tempo. Pelo mesmo motivo, as mensagens de abertura e fechamento do dispositivo passaram de `pr_info` para `pr_debug`: o teste abre o dispositivo dezenas de milhares de vezes e inundava o log do kernel.
 
 ### 3.12 Bateria de testes
 
@@ -219,7 +222,53 @@ PREENCHER
 
 ```text
 $ ./user/cli_semaforo testar-erros
-PREENCHER (lista de testes [ OK ] e "Resultado: N ok, 0 falha(s)")
+== ioctl: validacao de parametros ==
+  [ OK ] SET_DURACOES verde=0                                       -> EINVAL
+  [ OK ] SET_DURACOES vermelho=3601 (acima do maximo)               -> EINVAL
+  [ OK ] SET_DURACOES amarelo=UINT32_MAX                            -> EINVAL
+  [ OK ] SET_DURACOES com campo reservado != 0                      -> EINVAL
+  [ OK ] duracoes inalteradas apos entradas invalidas
+  [ OK ] CONTROLE acao=0                                            -> EINVAL
+  [ OK ] CONTROLE acao=99                                           -> EINVAL
+== ioctl: ponteiros invalidos ==
+  [ OK ] GET_STATUS com ponteiro NULL                               -> EFAULT
+  [ OK ] GET_STATUS com ponteiro 0x1                                -> EFAULT
+  [ OK ] GET_DURACOES com ponteiro de kernel                        -> EFAULT
+  [ OK ] SET_DURACOES com ponteiro NULL                             -> EFAULT
+  [ OK ] CONTROLE com ponteiro NULL                                 -> EFAULT
+  [ OK ] duracoes inalteradas apos ponteiros invalidos
+== ioctl: comandos invalidos ==
+  [ OK ] magic number diferente (_IO('X', 1))                       -> ENOTTY
+  [ OK ] numero de comando 0                                        -> ENOTTY
+  [ OK ] numero de comando acima de MAXNR                           -> ENOTTY
+  [ OK ] numero valido com direcao/tamanho errados                  -> ENOTTY
+== ioctl: valores-limite aceitos ==
+  [ OK ] SET_DURACOES todos = minimo (1 s)                          -> sucesso
+  [ OK ] SET_DURACOES todos = maximo (3600 s)                       -> sucesso
+  [ OK ] PAUSAR                                                     -> sucesso
+  [ OK ] PAUSAR novamente (idempotente)                             -> sucesso
+  [ OK ] INICIAR                                                    -> sucesso
+  [ OK ] INICIAR novamente (idempotente)                            -> sucesso
+  [ OK ] REINICIAR                                                  -> sucesso
+  [ OK ] apos REINICIAR: sinal VERDE e ciclo ATIVO
+== write(): comandos textuais invalidos ==
+  [ OK ] write "foo"                                                -> EINVAL
+  [ OK ] write "green=0"                                            -> EINVAL
+  [ OK ] write "red=3601"                                           -> EINVAL
+  [ OK ] write "yellow=abc"                                         -> EINVAL
+  [ OK ] write "green=" (sem valor)                                 -> EINVAL
+  [ OK ] write "green=-5"                                           -> EINVAL
+  [ OK ] write apenas espacos                                       -> EINVAL
+  [ OK ] write com ponteiro invalido                                -> EFAULT
+== write(): tamanho no limite do buffer (64 bytes) ==
+  [ OK ] write com 63 bytes (maximo aceito)                         -> sucesso
+  [ OK ] write com 64 bytes (excede o buffer)                       -> EINVAL
+== read(): leituras parciais e fim de arquivo ==
+  [ OK ] leitura byte a byte reconstroi o relatorio completo
+  [ OK ] read apos EOF retorna 0                                    -> sucesso
+  [ OK ] read com ponteiro invalido                                 -> EFAULT
+
+Resultado: 38 ok, 0 falha(s)
 ```
 
 ```text
@@ -230,8 +279,8 @@ PREENCHER (bash: echo: write error: Invalid argument)
 ### 4.4 Concorrência
 
 ```text
-$ ./user/teste_concorrencia 4 8 200
-PREENCHER (conferência dos contadores e "RESULTADO: OK")
+$ ./user/teste_concorrencia 4 8 6
+PREENCHER (conferência dos contadores, "transicoes do timer" >= 1 e "RESULTADO: OK")
 ```
 
 ### 4.5 Liberação de recursos

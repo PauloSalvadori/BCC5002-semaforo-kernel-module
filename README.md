@@ -181,7 +181,7 @@ A variável `SEMAFORO_DEV` permite apontar outro caminho de dispositivo.
 
 ```bash
 make && sudo ./scripts/testes.sh            # ou: make test
-sudo ./scripts/testes.sh 20 8 8 500         # ciclos insmod, processos, threads, iterações
+sudo ./scripts/testes.sh 20 8 8 10          # ciclos insmod, processos, threads, segundos
 ```
 
 O script executa:
@@ -189,7 +189,7 @@ O script executa:
 1. ciclos de `insmod`/`rmmod`, conferindo que `/dev/semaforo`, `/proc/semaforo`, `/sys/class/semaforo_class` e a entrada em `/proc/devices` são criados e removidos;
 2. testes funcionais de `read`, `write` e de cada `ioctl`, incluindo a troca automática de sinais;
 3. `cli_semaforo testar-erros`: parâmetros inválidos, ponteiros inválidos, comandos `ioctl` inexistentes, valores-limite (1 e 3600 s), escrita de 63 e 64 bytes, leitura byte a byte e após o EOF;
-4. `teste_concorrencia`: processos × threads chamando `ioctl`, `read` e `write` em `/dev` e `/proc` enquanto o timer troca os sinais; confere que as três durações nunca aparecem parcialmente atualizadas e que nenhum incremento de contador é perdido;
+4. `teste_concorrencia`: processos × threads chamando `ioctl`, `read` e `write` em `/dev` e `/proc` durante alguns segundos, enquanto o timer troca os sinais; confere que as três durações nunca aparecem parcialmente atualizadas, que nenhum incremento de contador é perdido e que o timer trocou de sinal;
 5. `rmmod` com o dispositivo aberto (deve ser recusado);
 6. varredura do `dmesg` por `BUG`/`WARNING`/`Oops` e, se o kernel tiver `CONFIG_DEBUG_KMEMLEAK`, do `kmemleak`.
 
