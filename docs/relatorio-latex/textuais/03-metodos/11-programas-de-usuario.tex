@@ -1,0 +1,37 @@
+\subsection{Programas de usuário}
+
+O \textbf{\code{cli_semaforo}} usa apenas \code{open}, \code{read},
+\code{write}, \code{ioctl} e \code{close}. Sem argumentos, apresenta um menu
+interativo; com argumentos, executa subcomandos (\code{status}, \code{info},
+\code{duracoes V A R}, \code{iniciar}, \code{pausar}, \code{reiniciar},
+\code{zerar}, \code{enviar "<cmd>"}, \code{monitor N ms}). O subcomando
+\code{testar-erros} executa, contra o driver real, uma bateria que verifica se
+cada entrada inválida devolve o \code{errno} esperado e se o estado do
+dispositivo permanece inalterado.
+
+O \textbf{\code{teste_concorrencia}} inicia o ciclo e cria $P$ processos com
+$T$ threads cada. Durante $S$ segundos, cada thread repete \code{SET_DURACOES}
+(sempre com as três durações iguais), \code{GET_DURACOES}, \code{GET_STATUS},
+escrita em \code{/dev} e em \code{/proc} e leitura de ambos. As durações ficam
+entre 1 e 3\,s e o teste dura pelo menos 4\,s, então o callback do timer troca de
+sinal enquanto as threads usam o dispositivo. O número de iterações feitas por
+todas as threads é somado em memória compartilhada entre os processos
+(\code{mmap} com \code{MAP_SHARED} e soma atômica). O programa verifica:
+
+\begin{itemize}
+  \item que nenhuma leitura de durações encontra valores diferentes entre si
+        (atomicidade da atualização);
+  \item invariantes do estado (transições $=$ soma das transições por tipo;
+        ciclos completos $=$ transições vermelho$\rightarrow$verde);
+  \item que os contadores finais são exatamente iguais ao número de operações
+        feitas, isto é, que nenhum incremento foi perdido por condição de
+        corrida;
+  \item que houve ao menos uma troca de sinal pelo timer durante o teste.
+\end{itemize}
+
+Uma primeira versão do teste usava um número fixo de iterações e terminava em
+menos de 1\,s, antes da primeira troca de sinal, o que deixava de exercitar a
+concorrência com o timer. Por isso ele passou a ser limitado por tempo. Pelo
+mesmo motivo, as mensagens de abertura e fechamento do dispositivo passaram de
+\code{pr_info} para \code{pr_debug}: o teste abre o dispositivo milhões de vezes
+e inundava o log do kernel.

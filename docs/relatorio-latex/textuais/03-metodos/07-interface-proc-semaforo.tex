@@ -1,0 +1,8 @@
+\subsection{\texorpdfstring{Interface \code{/proc/semaforo}}{Interface /proc/semaforo}}
+
+Criada com \code{proc_create} e uma \code{struct proc_ops}. A leitura usa a
+interface \code{seq_file} (\code{single_open} + \code{seq_read}), que cuida dos
+\emph{buffers} e deslocamentos; o conteúdo é o mesmo relatório de
+\code{/dev/semaforo}. A escrita reaproveita o mesmo tratador de comandos do
+\code{/dev}, o que garante as mesmas regras de validação nos dois caminhos. As
+estatísticas distinguem acessos por \code{/dev} e por \code{/proc}.

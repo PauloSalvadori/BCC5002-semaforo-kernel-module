@@ -1,0 +1,36 @@
+\subsection{Máquina de estados e temporizador}
+
+O ciclo é uma máquina de estados de três estados, ilustrada na
+Figura~\ref{fig:estados}.
+
+\input{figuras/maquina-estados}
+
+O temporizador é um \code{struct timer_list}. Quando o ciclo está ativo,
+\code{semaforo_arm_timer_locked} agenda o próximo disparo para
+\code{jiffies + msecs_to_jiffies(duracao * 1000)}. Ao expirar, o kernel executa
+\code{semaforo_timer_cb} em contexto de \emph{softirq}. O callback adquire o
+spinlock, avança para o próximo estado, incrementa os contadores
+correspondentes (por exemplo, vermelho$\rightarrow$verde também incrementa
+\code{ciclos_completos}), rearma o timer com a duração do novo sinal e libera o
+lock. Se o ciclo foi pausado ou o módulo está sendo descarregado, o callback
+retorna sem rearmar.
+
+Uma alteração de duração passa a valer na próxima troca de sinal, sem
+interromper o sinal atual. As operações de controle estão na
+Tabela~\ref{tab:controle}.
+
+\begin{table}[htbp]
+\centering
+\caption{Operações de controle do ciclo}
+\label{tab:controle}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+\textbf{Operação} & \textbf{Comportamento} \\
+\midrule
+iniciar (\code{start}, \code{INICIAR})       & \code{running = true} e arma o timer a partir do sinal atual; não faz nada se já está ativo \\
+pausar (\code{pause}, \code{PAUSAR})         & \code{running = false} e cancela o timer de forma síncrona; o sinal atual é mantido \\
+reiniciar (\code{restart}, \code{REINICIAR}) & cancela o timer, volta ao VERDE e reinicia o ciclo, mantendo durações e estatísticas \\
+restaurar (\code{reset})                     & para o ciclo e restaura durações padrão e contadores de transição \\
+\bottomrule
+\end{tabularx}
+\end{table}

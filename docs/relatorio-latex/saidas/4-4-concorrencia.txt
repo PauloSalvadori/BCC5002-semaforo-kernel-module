@@ -1,0 +1,15 @@
+$ ./user/teste_concorrencia 4 8 6
+Teste de concorrencia: 4 processos x 8 threads durante 6 s
+Iteracoes completas: 1878613 (313102/s)
+Erros de syscall/violacoes nas threads: nenhum
+Conferencia dos contadores (nenhum incremento pode ser perdido):
+  [ OK ] chamadas_ioctl         esperado=5635842    obtido=5635842
+  [ OK ] escritas_dev           esperado=1878613    obtido=1878613
+  [ OK ] escritas_proc          esperado=1878613    obtido=1878613
+  [ OK ] leituras_dev           esperado=1878613    obtido=1878613
+  [ OK ] leituras_proc          esperado=1878613    obtido=1878613
+  [ OK ] aberturas_total        esperado=1878645    obtido=1878645
+  [ OK ] aberturas_ativas       esperado=1          obtido=1
+  [ OK ] transicoes (soma)      esperado=3          obtido=3
+  [ OK ] transicoes do timer    minimo=1            obtido=3
+RESULTADO: OK

@@ -1,0 +1,3 @@
+$ ./user/cli_semaforo duracoes 2 1 2
+$ ./user/cli_semaforo iniciar
+$ ./user/cli_semaforo monitor 8 1000

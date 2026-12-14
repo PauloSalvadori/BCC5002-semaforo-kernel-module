@@ -1,0 +1,30 @@
+\subsection{Inicialização e finalização do módulo}
+
+A função \code{semaforo_init} (registrada com \code{module_init}) executa, em
+ordem:
+
+\begin{enumerate}
+  \item inicializa o mutex, o spinlock e o timer (\code{timer_setup}) e coloca os
+        valores padrão (verde 5\,s, amarelo 2\,s, vermelho 5\,s, ciclo pausado);
+  \item reserva dinamicamente um número \emph{major/minor} com
+        \code{alloc_chrdev_region};
+  \item associa as \code{file_operations} a um \code{cdev} e o registra com
+        \code{cdev_add};
+  \item cria a classe (\code{class_create}) e o nó \code{/dev/semaforo}
+        (\code{device_create}), que o \emph{udev} materializa no sistema de
+        arquivos;
+  \item cria \code{/proc/semaforo} com \code{proc_create}.
+\end{enumerate}
+
+Se qualquer etapa falhar, a função desfaz as etapas anteriores na ordem inversa,
+usando a técnica de rótulos \code{goto err_*} recomendada no kernel, e retorna o
+código de erro. Assim, uma falha parcial não deixa recursos alocados.
+
+A função \code{semaforo_exit} (registrada com \code{module_exit}) remove primeiro
+as interfaces (\code{proc_remove}, \code{device_destroy}, \code{class_destroy},
+\code{cdev_del}, \code{unregister_chrdev_region}), para que nenhum novo acesso
+comece. Em seguida, marca \code{exiting = true} sob o spinlock e encerra o timer
+com \code{timer_shutdown_sync}, que espera um callback em execução terminar e
+impede que o timer seja rearmado. Por último, destrói o mutex. Como o
+\code{cdev} tem \code{owner = THIS_MODULE}, o kernel recusa o \code{rmmod}
+enquanto houver algum descritor aberto para \code{/dev/semaforo}.

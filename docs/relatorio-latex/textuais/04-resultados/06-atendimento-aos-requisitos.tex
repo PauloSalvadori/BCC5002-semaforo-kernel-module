@@ -1,0 +1,23 @@
+\subsection{Atendimento aos requisitos}
+
+\begin{table}[htbp]
+\centering
+\caption{Requisitos do trabalho e onde foram atendidos}
+\label{tab:requisitos}
+\begin{tabularx}{\textwidth}{@{}rlL@{}}
+\toprule
+\textbf{\#} & \textbf{Requisito} & \textbf{Onde está implementado} \\
+\midrule
+1  & Módulo carregável em C          & \code{semaforo_init}/\code{semaforo_exit}, \code{module_init}/\code{module_exit} \\
+2  & Interface \code{/proc}          & \code{semaforo_proc_ops}: leitura via \code{seq_file} e escrita de comandos \\
+3  & Arquivo em \code{/dev}          & \code{alloc_chrdev_region}, \code{cdev_add}, \code{class_create}, \code{device_create} \\
+4  & \code{open}/\code{release}/\code{read}/\code{write} & \code{semaforo_fops} \\
+5  & $\geq 3$ \code{ioctl}           & 5 comandos em \code{semaforo_ioctl.h} (\code{_IO}, \code{_IOR}, \code{_IOW}) \\
+6  & Programa em C                   & \code{user/cli_semaforo.c} e \code{user/teste_concorrencia.c} \\
+7  & Consistência concorrente        & spinlock + mutex e snapshot; verificado por \code{teste_concorrencia} \\
+8  & Erros e validação               & Seção~\ref{sec:erros}; verificado por \code{cli_semaforo testar-erros} \\
+9  & Estatísticas                    & transições, ciclos, aberturas, leituras, escritas e \code{ioctl} (\code{GET_STATUS} e \code{/proc}) \\
+10 & Liberação de recursos           & \code{semaforo_exit}, rollback no \code{init}, ciclos de \code{insmod}/\code{rmmod} em \code{testes.sh} \\
+\bottomrule
+\end{tabularx}
+\end{table}

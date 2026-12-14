@@ -1,0 +1,23 @@
+\section{Conclusão}
+
+O projeto resultou em um driver de dispositivo de caractere funcional que atende
+aos dez requisitos do trabalho (Tabela~\ref{tab:requisitos}). O semáforo virtual
+troca de sinal sozinho por meio de um temporizador do kernel, pode ser
+configurado e controlado por três interfaces (escrita textual em \code{/dev} e
+\code{/proc} e cinco comandos \code{ioctl}) e mantém estatísticas de uso.
+
+O principal aprendizado foi lidar com a concorrência dentro do kernel. O
+callback do temporizador, executado em contexto atômico, impôs o uso de spinlock
+com interrupções desabilitadas. A necessidade de esperar o término desse
+callback ao pausar o ciclo exigiu um segundo nível de sincronização (mutex), com
+o cuidado de nunca esperar o timer segurando o spinlock. Também ficou clara a
+importância da separação entre memória do kernel e do usuário
+(\code{copy_from_user}/\code{copy_to_user}), da validação completa antes de
+alterar o estado e da liberação ordenada dos recursos, já que um erro nesse
+nível compromete todo o sistema.
+
+Como trabalhos futuros, seria possível: permitir várias instâncias do
+dispositivo (vários \emph{minors}, um por cruzamento); oferecer leitura
+bloqueante que acorde o processo a cada troca de sinal (\code{wait_queue} e
+\code{poll}); e configurar as durações iniciais por parâmetros do módulo
+(\code{module_param}).

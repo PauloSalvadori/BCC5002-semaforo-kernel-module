@@ -1,0 +1,25 @@
+\section{Descrição da atividade}
+
+A atividade pede o desenvolvimento, em equipes de três pessoas, de um módulo do
+núcleo Linux que implemente um driver para um dispositivo virtual, atendendo aos
+seguintes requisitos:
+
+\begin{enumerate}
+  \item módulo carregável do kernel escrito em C;
+  \item interface em \code{/proc} para configuração e consulta dos parâmetros do dispositivo;
+  \item arquivo de dispositivo em \code{/dev} para interação com aplicações de usuário;
+  \item operações \code{open()}, \code{release()}, \code{read()} e \code{write()};
+  \item pelo menos três comandos \code{ioctl};
+  \item programa em C que interaja com o dispositivo por \code{/dev};
+  \item consistência dos dados em acessos concorrentes;
+  \item tratamento de erros e validação dos parâmetros recebidos;
+  \item estatísticas de utilização do dispositivo;
+  \item remoção correta de todos os recursos ao finalizar o módulo.
+\end{enumerate}
+
+Entre os dispositivos sugeridos, a equipe escolheu o \textbf{controlador de
+semáforo virtual}, cujas operações são: configurar a duração de cada sinal;
+consultar o estado atual (verde, amarelo ou vermelho); iniciar, pausar e
+reiniciar o ciclo; e contabilizar as mudanças de estado. O código foi mantido em
+um repositório no GitHub, com tarefas divididas em \emph{issues} entre os
+integrantes.

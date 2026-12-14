@@ -1,0 +1,34 @@
+% Relatório técnico - BCC5002 Sistemas Operacionais (UTFPR-CM)
+% Controlador de Semáforo Virtual: driver de dispositivo de caractere no núcleo Linux
+%
+% Arquivo principal: compile este (pdflatex main.tex, duas vezes) ou envie a
+% pasta inteira ao Overleaf com main.tex como documento principal.
+%
+% Estrutura:
+%   config/        pacotes, formatação e macros (\code, \preencher)
+%   pre-textuais/  capa e sumário
+%   textuais/      uma pasta/arquivo por seção; Métodos e Resultados têm um
+%                  arquivo por subseção
+%   pos-textuais/  referências
+%   figuras/       figuras (TikZ)
+%   codigo/        trechos de código exibidos com \lstinputlisting
+%   saidas/        saídas de terminal exibidas com \lstinputlisting
+%
+% Trechos marcados com \preencher{...} aparecem em vermelho no PDF.
+
+\documentclass[12pt,a4paper]{article}
+\input{config/preambulo}
+
+\begin{document}
+
+\input{pre-textuais/capa}
+\input{pre-textuais/sumario}
+
+\input{textuais/01-introducao}
+\input{textuais/02-descricao-da-atividade}
+\input{textuais/03-metodos}
+\input{textuais/04-resultados}
+\input{textuais/05-conclusao}
+\input{pos-textuais/referencias}
+
+\end{document}

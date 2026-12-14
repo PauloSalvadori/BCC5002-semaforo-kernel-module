@@ -1,0 +1,11 @@
+\subsection{Liberação de recursos}
+
+\lstinputlisting{saidas/4-5-testes-sh.txt}
+
+Após dez ciclos de carga e descarga, e após o uso intenso descrito acima, o
+\code{rmmod} removeu \code{/dev/semaforo}, \code{/proc/semaforo}, a classe em
+\code{/sys/class} e o número de dispositivo em \code{/proc/devices}, sem nenhuma
+mensagem de erro do kernel. Enquanto havia um descritor aberto, o kernel recusou
+a remoção do módulo, como esperado pelo uso de \code{owner = THIS_MODULE}. A
+verificação com \code{kmemleak} não foi feita porque o kernel de distribuição
+usado não tem essa opção habilitada.

@@ -1,0 +1,17 @@
+\subsection{Estrutura de dados do dispositivo}
+
+Todo o estado do dispositivo fica em uma única instância de
+\code{struct semaforo_dev}:
+
+\begin{itemize}
+  \item identificação e registro: \code{dev_t dev_num}, \code{struct cdev},
+        \code{struct class}, \code{struct device}, \code{proc_dir_entry};
+  \item sincronização: \code{struct mutex cmd_mutex} e \code{spinlock_t state_lock};
+  \item temporização: \code{struct timer_list timer};
+  \item estado: sinal atual (\code{enum semaforo_state}), indicador \code{running}
+        e indicador \code{exiting} (descarga em andamento);
+  \item configuração: durações de verde, amarelo e vermelho, em segundos;
+  \item estatísticas: total de transições, transições por tipo, ciclos
+        completos, aberturas (total e ativas), leituras e escritas separadas por
+        \code{/dev} e \code{/proc}, e chamadas \code{ioctl}.
+\end{itemize}

@@ -1,0 +1,17 @@
+\subsection{Organização do código}
+
+\begin{table}[htbp]
+\centering
+\caption{Arquivos do projeto}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+\textbf{Arquivo} & \textbf{Conteúdo} \\
+\midrule
+\code{kernel/semaforo_driver.c} & o driver: estado, timer, \code{file_operations}, \code{proc_ops}, \code{ioctl}, init/exit \\
+\code{kernel/semaforo_ioctl.h}  & comandos \code{ioctl} e structs, incluído também pelos programas de usuário \\
+\code{user/cli_semaforo.c}      & cliente em C com menu e subcomandos \\
+\code{user/teste_concorrencia.c}& teste de estresse com processos e threads \\
+\code{scripts/*.sh}             & carga (\code{load.sh}), descarga (\code{unload.sh}) e bateria de testes (\code{testes.sh}) \\
+\bottomrule
+\end{tabularx}
+\end{table}

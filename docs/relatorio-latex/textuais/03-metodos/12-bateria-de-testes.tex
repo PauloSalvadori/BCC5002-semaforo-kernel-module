@@ -1,0 +1,9 @@
+\subsection{Bateria de testes}
+
+O script \code{scripts/testes.sh} (executado como root) automatiza: ciclos
+repetidos de \code{insmod}/\code{rmmod}, conferindo a criação e remoção de
+\code{/dev/semaforo}, \code{/proc/semaforo}, \code{/sys/class/semaforo_class} e
+da entrada em \code{/proc/devices}; testes funcionais de cada operação; os testes
+de erro; o teste de concorrência; tentativa de \code{rmmod} com o dispositivo
+aberto; e a análise do \code{dmesg} (e do \code{kmemleak}, quando disponível) em
+busca de \code{BUG}, \code{WARNING} ou \code{Oops}.

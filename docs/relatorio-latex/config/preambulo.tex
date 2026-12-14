@@ -1,0 +1,64 @@
+% Pacotes, formatação e macros do relatório.
+% ---------------------------------------------------------------- pacotes
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage{mathptmx}          % Times para o texto
+\usepackage[scaled=0.92]{helvet}
+\usepackage{microtype}
+\usepackage[top=3cm,left=3cm,bottom=2cm,right=2cm]{geometry}
+\usepackage{setspace}
+\usepackage{indentfirst}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,automata}
+\usepackage{caption}
+\usepackage[hyphens]{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+
+% ---------------------------------------------------------------- aparência
+\onehalfspacing
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0.2em}
+\setlist{nosep,leftmargin=*,itemsep=0.25em}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{0.6em}{\MakeUppercase}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\captionsetup{font=small,labelfont=bf,justification=centering}
+\captionsetup[table]{position=top}
+
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+% Pendência: texto em vermelho. Ao colar a saída no arquivo de saidas/, apague a linha \preencher.
+\newcommand{\preencher}[1]{\textcolor{red}{\textbf{[PREENCHER: #1]}}}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\definecolor{fundo}{gray}{0.95}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{fundo},
+  frame=single, rulecolor=\color{gray!60},
+  columns=fullflexible, keepspaces=true,
+  breaklines=true, breakatwhitespace=false,
+  showstringspaces=false,
+  xleftmargin=0.3em, xrightmargin=0.3em,
+  aboveskip=0.8em, belowskip=0.8em,
+  tabsize=4,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+           {ã}{{\~a}}1 {õ}{{\~o}}1 {ç}{{\c{c}}}1 {â}{{\^a}}1 {ê}{{\^e}}1
+}
+\lstdefinestyle{c}{language=C,keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black}\itshape}
+
+\hypersetup{
+  pdftitle={Controlador de Semáforo Virtual: um driver de dispositivo de caractere como módulo do núcleo Linux},
+  pdfauthor={Ana Luiza S. Macowski, Felipe Evangelista Gomes, Paulo Henrique Salvadori Junior},
+}

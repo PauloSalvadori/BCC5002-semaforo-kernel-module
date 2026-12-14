@@ -1,0 +1,48 @@
+$ ./user/cli_semaforo testar-erros
+== ioctl: validacao de parametros ==
+  [ OK ] SET_DURACOES verde=0                                       -> EINVAL
+  [ OK ] SET_DURACOES vermelho=3601 (acima do maximo)               -> EINVAL
+  [ OK ] SET_DURACOES amarelo=UINT32_MAX                            -> EINVAL
+  [ OK ] SET_DURACOES com campo reservado != 0                      -> EINVAL
+  [ OK ] duracoes inalteradas apos entradas invalidas
+  [ OK ] CONTROLE acao=0                                            -> EINVAL
+  [ OK ] CONTROLE acao=99                                           -> EINVAL
+== ioctl: ponteiros invalidos ==
+  [ OK ] GET_STATUS com ponteiro NULL                               -> EFAULT
+  [ OK ] GET_STATUS com ponteiro 0x1                                -> EFAULT
+  [ OK ] GET_DURACOES com ponteiro de kernel                        -> EFAULT
+  [ OK ] SET_DURACOES com ponteiro NULL                             -> EFAULT
+  [ OK ] CONTROLE com ponteiro NULL                                 -> EFAULT
+  [ OK ] duracoes inalteradas apos ponteiros invalidos
+== ioctl: comandos invalidos ==
+  [ OK ] magic number diferente (_IO('X', 1))                       -> ENOTTY
+  [ OK ] numero de comando 0                                        -> ENOTTY
+  [ OK ] numero de comando acima de MAXNR                           -> ENOTTY
+  [ OK ] numero valido com direcao/tamanho errados                  -> ENOTTY
+== ioctl: valores-limite aceitos ==
+  [ OK ] SET_DURACOES todos = minimo (1 s)                          -> sucesso
+  [ OK ] SET_DURACOES todos = maximo (3600 s)                       -> sucesso
+  [ OK ] PAUSAR                                                     -> sucesso
+  [ OK ] PAUSAR novamente (idempotente)                             -> sucesso
+  [ OK ] INICIAR                                                    -> sucesso
+  [ OK ] INICIAR novamente (idempotente)                            -> sucesso
+  [ OK ] REINICIAR                                                  -> sucesso
+  [ OK ] apos REINICIAR: sinal VERDE e ciclo ATIVO
+== write(): comandos textuais invalidos ==
+  [ OK ] write "foo"                                                -> EINVAL
+  [ OK ] write "green=0"                                            -> EINVAL
+  [ OK ] write "red=3601"                                           -> EINVAL
+  [ OK ] write "yellow=abc"                                         -> EINVAL
+  [ OK ] write "green=" (sem valor)                                 -> EINVAL
+  [ OK ] write "green=-5"                                           -> EINVAL
+  [ OK ] write apenas espacos                                       -> EINVAL
+  [ OK ] write com ponteiro invalido                                -> EFAULT
+== write(): tamanho no limite do buffer (64 bytes) ==
+  [ OK ] write com 63 bytes (maximo aceito)                         -> sucesso
+  [ OK ] write com 64 bytes (excede o buffer)                       -> EINVAL
+== read(): leituras parciais e fim de arquivo ==
+  [ OK ] leitura byte a byte reconstroi o relatorio completo
+  [ OK ] read apos EOF retorna 0                                    -> sucesso
+  [ OK ] read com ponteiro invalido                                 -> EFAULT
+
+Resultado: 38 ok, 0 falha(s)

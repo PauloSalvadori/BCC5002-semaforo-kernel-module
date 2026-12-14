@@ -1,0 +1,11 @@
+\subsection{Concorrência}
+
+\lstinputlisting{saidas/4-4-concorrencia.txt}
+
+Em 6 segundos, 32 threads distribuídas em 4 processos executaram quase 1,9
+milhão de iterações (cerca de 13 milhões de chamadas de sistema sobre o
+dispositivo), enquanto o timer trocava de sinal. Nenhuma leitura encontrou as
+três durações parcialmente atualizadas, nenhuma invariante foi violada e todos os
+contadores do driver bateram exatamente com o número de operações feitas: nenhum
+incremento foi perdido. Isso evidencia que o spinlock e o mutex garantem a
+consistência dos dados sob acesso concorrente.

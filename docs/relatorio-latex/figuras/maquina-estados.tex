@@ -1,0 +1,16 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    estado/.style={circle,draw,thick,minimum size=2.3cm,font=\small\bfseries},
+    >={Stealth[length=3mm]}, node distance=3.2cm]
+  \node[estado,fill=green!25]  (v) {VERDE};
+  \node[estado,fill=yellow!35,right=of v] (a) {AMARELO};
+  \node[estado,fill=red!25,right=of a]   (r) {VERMELHO};
+  \draw[->,thick] (v) -- node[above,font=\small]{\code{green_sec}} (a);
+  \draw[->,thick] (a) -- node[above,font=\small]{\code{yellow_sec}} (r);
+  \draw[->,thick] (r.south) to[bend left=35]
+     node[below,font=\small,align=center]{\code{red_sec}\\(ciclo completo)} (v.south);
+\end{tikzpicture}
+\caption{Máquina de estados do semáforo; cada transição ocorre quando expira a duração do sinal atual.}
+\label{fig:estados}
+\end{figure}

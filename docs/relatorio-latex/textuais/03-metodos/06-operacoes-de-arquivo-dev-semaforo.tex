@@ -1,0 +1,19 @@
+\subsection{\texorpdfstring{Operações de arquivo (\code{/dev/semaforo})}{Operações de arquivo (/dev/semaforo)}}
+
+\begin{itemize}
+  \item \textbf{\code{open}/\code{release}:} atualizam os contadores de aberturas
+        totais e ativas.
+  \item \textbf{\code{read}:} tira um \emph{snapshot} do dispositivo, formata um
+        relatório textual e copia para o usuário com \code{copy_to_user},
+        respeitando o deslocamento \code{*ppos}. Isso permite leituras parciais
+        (por exemplo, byte a byte) e devolve 0 no fim do arquivo, como
+        \code{cat} espera. A leitura só é contada uma vez por abertura (quando
+        \code{*ppos == 0}).
+  \item \textbf{\code{write}:} recebe um comando textual (\code{start},
+        \code{pause}, \code{restart}, \code{reset}, \code{green=N},
+        \code{yellow=N}, \code{red=N}). O tamanho é validado
+        ($1 \le \text{count} < 64$), os dados vêm do usuário por
+        \code{copy_from_user}, espaços e \code{\n} são removidos com
+        \code{strim} e o comando é interpretado. Números são convertidos com
+        \code{kstrtouint}, que rejeita sinais e caracteres extras.
+\end{itemize}

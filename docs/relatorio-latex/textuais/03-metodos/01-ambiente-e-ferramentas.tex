@@ -1,0 +1,12 @@
+\subsection{Ambiente e ferramentas}\label{sec:ambiente}
+
+\begin{itemize}
+  \item Sistema: Ubuntu 24.04 com kernel Linux 7.0.0-44-generic e headers do
+        kernel instalados (\code{linux-headers-$(uname -r)}), GCC 13.3.
+  \item Compilação do módulo com o sistema \textbf{Kbuild} do próprio kernel:
+        \code{make -C /lib/modules/$(uname -r)/build M=$(PWD)/kernel modules}.
+  \item Programas de usuário compilados com \code{gcc -Wall -Wextra}.
+  \item Controle de versão com Git/GitHub; cada funcionalidade em uma
+        \emph{issue} e em commits separados.
+  \item Mensagens do driver acompanhadas com \code{dmesg}.
+\end{itemize}

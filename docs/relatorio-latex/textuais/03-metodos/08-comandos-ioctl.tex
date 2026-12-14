@@ -1,0 +1,42 @@
+\subsection{\texorpdfstring{Comandos \code{ioctl}}{Comandos ioctl}}
+
+O arquivo \code{kernel/semaforo_ioctl.h} é compartilhado entre o driver e os
+programas de usuário, de modo que os dois lados usam exatamente as mesmas
+definições. Os comandos são construídos com as macros \code{_IO}, \code{_IOR} e
+\code{_IOW}, que codificam no número do comando o \emph{magic number}
+(\code{'S'}), um número sequencial, a direção da transferência e o tamanho do
+argumento. As structs usam apenas tipos de tamanho fixo (\code{__u32},
+\code{__u64}) e não têm \emph{padding} implícito; por isso o mesmo layout vale
+para processos de 32 e 64 bits (\code{compat_ioctl = compat_ptr_ioctl}). Os
+comandos estão na Tabela~\ref{tab:ioctl}.
+
+\begin{table}[htbp]
+\centering
+\caption{Comandos \code{ioctl} do driver}
+\label{tab:ioctl}
+\begin{tabularx}{\textwidth}{@{}llL@{}}
+\toprule
+\textbf{Comando} & \textbf{Macro} & \textbf{Função} \\
+\midrule
+\code{SEMAFORO_IOC_SET_DURACOES} & \code{_IOW} & define as três durações de uma vez \\
+\code{SEMAFORO_IOC_GET_DURACOES} & \code{_IOR} & consulta as durações \\
+\code{SEMAFORO_IOC_CONTROLE}     & \code{_IOW} & \code{INICIAR}, \code{PAUSAR} ou \code{REINICIAR} o ciclo \\
+\code{SEMAFORO_IOC_GET_STATUS}   & \code{_IOR} & estado atual e todas as estatísticas \\
+\code{SEMAFORO_IOC_ZERAR_STATS}  & \code{_IO}  & zera os contadores de estatística \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+O trecho a seguir mostra a definição dos comandos no header compartilhado:
+
+\lstinputlisting[style=c]{codigo/semaforo_ioctl_trecho.h}
+
+O tratador \code{semaforo_ioctl} primeiro confere se o \emph{magic number} e o
+número do comando pertencem ao driver; caso contrário, retorna \code{-ENOTTY},
+como manda a convenção do kernel. Em \code{SET_DURACOES}, a struct inteira é
+copiada do usuário e \textbf{todas} as durações são validadas antes de qualquer
+alteração. Assim, uma entrada parcialmente inválida não modifica o dispositivo,
+e as três durações são gravadas juntas dentro do spinlock, de modo que nenhum
+leitor observa uma combinação misturada. Nas consultas, a struct de saída é
+zerada com \code{memset} antes de ser preenchida, para não vazar bytes da pilha
+do kernel ao usuário.

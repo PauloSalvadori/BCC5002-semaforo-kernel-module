@@ -1,0 +1,23 @@
+\subsection{Tratamento de erros e validação}\label{sec:erros}
+
+\begin{table}[htbp]
+\centering
+\caption{Erros retornados pelo driver}
+\label{tab:erros}
+\begin{tabularx}{\textwidth}{@{}Ll@{}}
+\toprule
+\textbf{Situação} & \textbf{Retorno} \\
+\midrule
+comando textual desconhecido, vazio ou com 64 bytes ou mais & \code{-EINVAL} \\
+duração fora de $[1, 3600]$\,s, não numérica ou negativa     & \code{-EINVAL} \\
+ação de controle inválida ou campo \code{reservado} $\neq 0$ & \code{-EINVAL} \\
+ponteiro de usuário inválido em \code{read}/\code{write}/\code{ioctl} & \code{-EFAULT} \\
+comando \code{ioctl} de outro driver ou inexistente         & \code{-ENOTTY} \\
+sinal recebido enquanto aguarda o mutex                     & \code{-ERESTARTSYS} (usuário vê \code{EINTR}) \\
+falha em qualquer etapa do \code{init}                      & código da etapa, com rollback \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+A Tabela~\ref{tab:erros} resume os erros. Entradas rejeitadas são registradas
+com \code{pr_warn} no log do kernel.

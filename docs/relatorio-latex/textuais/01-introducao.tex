@@ -1,0 +1,25 @@
+\section{Introdução}
+
+O núcleo (\emph{kernel}) de um sistema operacional é a camada de software que
+gerencia diretamente o hardware e oferece serviços às aplicações. No Linux, boa
+parte dessa funcionalidade pode ser acrescentada ao kernel em execução por meio
+de \textbf{módulos carregáveis} (\emph{Loadable Kernel Modules}, LKM), sem
+recompilar nem reiniciar o sistema. Drivers de dispositivo são o exemplo mais
+comum: eles traduzem chamadas de sistema genéricas (\code{open}, \code{read},
+\code{write}, \code{ioctl}, \code{close}) em operações sobre um dispositivo
+específico.
+
+Programar dentro do kernel é diferente de programar em espaço de usuário. Não há
+biblioteca padrão de C, um erro de ponteiro pode derrubar o sistema inteiro, a
+memória do usuário não pode ser acessada diretamente e o código pode ser
+executado simultaneamente por vários processos e por rotinas de interrupção. Por
+isso, conceitos estudados na disciplina, como chamadas de sistema, concorrência,
+exclusão mútua, temporizadores e gerenciamento de recursos, aparecem de forma
+concreta.
+
+Este relatório descreve o desenvolvimento de um \textbf{controlador de semáforo
+de trânsito virtual}, implementado como driver de dispositivo de caractere. O
+dispositivo simula um semáforo cujo sinal muda sozinho (verde, amarelo,
+vermelho) segundo durações configuráveis, e expõe seu estado, sua configuração e
+estatísticas de uso por meio de \code{/dev/semaforo}, \code{/proc/semaforo} e
+comandos \code{ioctl}.

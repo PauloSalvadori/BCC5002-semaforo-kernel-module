@@ -1,0 +1,37 @@
+\subsection{Concorrência e sincronização}
+
+O mesmo estado é acessado por vários contextos ao mesmo tempo:
+
+\begin{itemize}
+  \item processos e threads diferentes chamando \code{read}, \code{write} e
+        \code{ioctl} em \code{/dev} e \code{/proc};
+  \item o callback do timer, executado em \emph{softirq}, que interrompe
+        qualquer um desses contextos.
+\end{itemize}
+
+Foram usados dois mecanismos complementares:
+
+\begin{enumerate}
+  \item \textbf{\code{spinlock_t state_lock}}, adquirido com
+        \code{spin_lock_irqsave}. Protege o estado, as durações e todos os
+        contadores. O spinlock é necessário porque o callback do timer roda em
+        contexto atômico e não pode dormir; desabilitar as interrupções locais
+        evita que o callback interrompa, na mesma CPU, um processo que já detém
+        o lock, o que causaria \emph{deadlock}. As seções críticas são curtas e
+        sem chamadas que dormem: a formatação de texto e o \code{copy_to_user}
+        acontecem fora delas, sobre um \emph{snapshot}.
+  \item \textbf{\code{struct mutex cmd_mutex}} serializa os comandos que mudam o
+        estado (escritas e \code{ioctl} de configuração/controle). Pausar e
+        reiniciar precisam chamar \code{timer_delete_sync}, que \textbf{espera} o
+        callback terminar. Essa espera não pode ocorrer com o spinlock retido,
+        porque o callback tenta adquirir o mesmo spinlock. O mutex garante que
+        dois comandos não se intercalem enquanto o spinlock é liberado para essa
+        espera. O mutex é obtido com \code{mutex_lock_interruptible}, de modo que
+        um processo esperando pode ser interrompido por um sinal
+        (\code{-ERESTARTSYS}).
+\end{enumerate}
+
+O trecho abaixo, da operação de pausa, mostra a regra de nunca esperar o timer
+com o spinlock retido:
+
+\lstinputlisting[style=c]{codigo/pausa_trecho.c}

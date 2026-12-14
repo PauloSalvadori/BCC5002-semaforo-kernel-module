@@ -1,0 +1,15 @@
+$ sudo ./scripts/testes.sh
+
+== 1. Ciclos de insmod/rmmod (10 vezes) ==
+  [ OK ] 10 ciclos sem falhas e sem recursos remanescentes
+...
+== 5. Remoção com dispositivo em uso ==
+  [ OK ] rmmod recusado com descritor aberto
+
+== 6. Descarga final e verificação do kernel ==
+  [ OK ] rmmod final
+  [ OK ] todos os recursos liberados (/dev, /proc, /sys/class, chrdev)
+  [ OK ] dmesg sem BUG/WARNING/Oops (2930 linhas do módulo)
+  [INFO] kmemleak indisponível neste kernel (CONFIG_DEBUG_KMEMLEAK); verificação pulada
+
+Resumo: 22 ok, 0 falha(s)
