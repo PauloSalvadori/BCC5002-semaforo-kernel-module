@@ -1,3 +1,13 @@
 $ ./user/cli_semaforo duracoes 2 1 2
+Duracoes configuradas: verde=2 amarelo=1 vermelho=2
 $ ./user/cli_semaforo iniciar
+Ciclo iniciado.
 $ ./user/cli_semaforo monitor 8 1000
+[  1] VERDE    ciclo=ATIVO   transicoes=0 ciclos=0
+[  2] VERDE    ciclo=ATIVO   transicoes=0 ciclos=0
+[  3] VERDE    ciclo=ATIVO   transicoes=0 ciclos=0
+[  4] AMARELO  ciclo=ATIVO   transicoes=1 ciclos=0
+[  5] VERMELHO ciclo=ATIVO   transicoes=2 ciclos=0
+[  6] VERMELHO ciclo=ATIVO   transicoes=2 ciclos=0
+[  7] VERDE    ciclo=ATIVO   transicoes=3 ciclos=1
+[  8] VERDE    ciclo=ATIVO   transicoes=3 ciclos=1

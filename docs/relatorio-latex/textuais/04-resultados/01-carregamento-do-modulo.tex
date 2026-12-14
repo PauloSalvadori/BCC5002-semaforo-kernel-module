@@ -1,4 +1,7 @@
 \subsection{Carregamento do módulo}
 
 \lstinputlisting{saidas/4-1-load.txt}
-\preencher{em \code{saidas/4-1-load.txt}, colar a saída do script e trecho do dmesg com ``modulo carregado: /dev/semaforo (major=\ldots, minor=0) e /proc/semaforo''}
+O módulo foi carregado com \code{insmod}. O kernel atribuiu dinamicamente o
+número \emph{major} 505 (com \emph{minor} 0) ao dispositivo, o \emph{udev} criou
+\code{/dev/semaforo} e o driver criou \code{/proc/semaforo}. O script ajusta as
+permissões do nó para que programas sem privilégio de root possam usá-lo.

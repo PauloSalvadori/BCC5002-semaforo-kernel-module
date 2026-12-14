@@ -1,9 +1,3 @@
-<!--
-  Relatório técnico do projeto. Os trechos marcados com "PREENCHER" devem ser
-  completados pela equipe com dados reais (nomes, RAs, data e saídas dos testes
-  obtidas com `sudo ./scripts/testes.sh`).
--->
-
 <div align="center">
 
 **UNIVERSIDADE TECNOLÓGICA FEDERAL DO PARANÁ – CAMPUS CAMPO MOURÃO**
@@ -195,28 +189,56 @@ O script `scripts/testes.sh` (executado como root) automatiza: ciclos repetidos 
 
 ## 4. Resultados (solução)
 
-Os testes foram executados no ambiente descrito na seção 3.1, com os comandos `make` e `sudo ./scripts/testes.sh`. Os blocos marcados com PREENCHER ainda devem receber as saídas reais.
+Os testes foram executados no ambiente descrito na seção 3.1, com os comandos `make` e `sudo ./scripts/testes.sh`. As saídas abaixo foram copiadas do terminal.
 
 ### 4.1 Carregamento do módulo
 
 ```text
 $ sudo ./scripts/load.sh
-PREENCHER (saída do script e trecho do dmesg com "modulo carregado: /dev/semaforo (major=..., minor=0) e /proc/semaforo")
+Carregando módulo /home/felipe/Documentos/bcc/sistema-operacional/trabalho/BCC5002-semaforo-kernel-module/kernel/semaforo_driver.ko...
+Dispositivo criado em /dev/semaforo (permissões ajustadas para 666).
+Interface procfs criada em /proc/semaforo.
+Últimas mensagens do kernel (dmesg):
+[45211.459955] semaforo_driver: modulo carregado: /dev/semaforo (major=505, minor=0) e /proc/semaforo
 ```
+
+O kernel atribuiu dinamicamente o *major* 505 (com *minor* 0) ao dispositivo, o *udev* criou `/dev/semaforo` e o driver criou `/proc/semaforo`.
 
 ### 4.2 Funcionamento do ciclo
 
 ```text
 $ ./user/cli_semaforo duracoes 2 1 2
+Duracoes configuradas: verde=2 amarelo=1 vermelho=2
 $ ./user/cli_semaforo iniciar
+Ciclo iniciado.
 $ ./user/cli_semaforo monitor 8 1000
-PREENCHER (sequência VERDE → AMARELO → VERMELHO → VERDE com transições aumentando)
+[  1] VERDE    ciclo=ATIVO   transicoes=0 ciclos=0
+[  2] VERDE    ciclo=ATIVO   transicoes=0 ciclos=0
+[  3] VERDE    ciclo=ATIVO   transicoes=0 ciclos=0
+[  4] AMARELO  ciclo=ATIVO   transicoes=1 ciclos=0
+[  5] VERMELHO ciclo=ATIVO   transicoes=2 ciclos=0
+[  6] VERMELHO ciclo=ATIVO   transicoes=2 ciclos=0
+[  7] VERDE    ciclo=ATIVO   transicoes=3 ciclos=1
+[  8] VERDE    ciclo=ATIVO   transicoes=3 ciclos=1
 ```
+
+O semáforo percorreu VERDE → AMARELO → VERMELHO → VERDE sozinho, pelo temporizador do kernel. Como o monitor lê uma vez por segundo, o verde (2 s) aparece em três leituras: a troca ocorreu logo após a leitura de 2 s.
 
 ```text
 $ cat /proc/semaforo
-PREENCHER
+Estado: AMARELO
+Sinal atual: AMARELO
+Ciclo: ATIVO
+Duracoes (s): verde=2, amarelo=1, vermelho=2
+Transicoes: 7 (verde->amarelo=3, amarelo->vermelho=2, vermelho->verde=2)
+Ciclos completos: 2
+Aberturas (/dev): total=3, ativas=0
+Leituras: total=1 (dev=0, proc=1)
+Escritas: total=0 (dev=0, proc=0)
+Chamadas ioctl: 10
 ```
+
+As estatísticas são consistentes: 7 transições = 3 + 2 + 2, 2 ciclos completos = transições vermelho → verde, e 10 chamadas `ioctl` = 1 (`duracoes`) + 1 (`iniciar`) + 8 (`monitor`).
 
 ### 4.3 Validação e tratamento de erros
 
@@ -273,8 +295,10 @@ Resultado: 38 ok, 0 falha(s)
 
 ```text
 $ echo green=0 > /proc/semaforo
-PREENCHER (bash: echo: write error: Invalid argument)
+bash: linha 1: echo: erro de escrita: Argumento inválido
 ```
+
+O driver retornou `-EINVAL`, que o shell exibe como "Argumento inválido" (sistema em português), e a configuração não foi alterada.
 
 ### 4.4 Concorrência
 

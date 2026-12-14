@@ -1,7 +1,16 @@
 \subsection{Funcionamento do ciclo}
 
 \lstinputlisting{saidas/4-2-monitor.txt}
-\preencher{em \code{saidas/4-2-monitor.txt}, colar a sequência VERDE $\rightarrow$ AMARELO $\rightarrow$ VERMELHO $\rightarrow$ VERDE com transições aumentando}
+Com as durações de 2, 1 e 2 segundos, o semáforo percorreu a sequência
+VERDE $\rightarrow$ AMARELO $\rightarrow$ VERMELHO $\rightarrow$ VERDE sem
+nenhuma intervenção do programa: as trocas são feitas pelo temporizador do
+kernel. O monitor lê o estado uma vez por segundo, por isso o verde aparece em
+três leituras, já que a troca para o amarelo ocorreu logo após a leitura de 2\,s.
+Ao voltar ao verde, o contador de ciclos completos passou para 1.
 
 \lstinputlisting{saidas/4-2-cat-proc.txt}
-\preencher{em \code{saidas/4-2-cat-proc.txt}, colar a saída do comando}
+A leitura de \code{/proc/semaforo}, feita alguns segundos depois, mostra as
+estatísticas consistentes entre si: as 7 transições são a soma das transições
+por tipo ($3 + 2 + 2$), os 2 ciclos completos coincidem com as transições
+vermelho$\rightarrow$verde e as 10 chamadas \code{ioctl} correspondem a uma do
+comando \code{duracoes}, uma do \code{iniciar} e oito do \code{monitor}.

@@ -23,3 +23,6 @@ user/teste_concorrencia
 *.swp
 *~
 .DS_Store
+
+# Pacote do relatório para o Overleaf
+docs/*.zip

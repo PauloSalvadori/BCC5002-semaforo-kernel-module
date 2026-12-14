@@ -6,4 +6,7 @@ recusada com o código de erro esperado e que os valores-limite foram aceitos:
 \lstinputlisting[basicstyle=\ttfamily\scriptsize]{saidas/4-3-testar-erros.txt}
 
 \lstinputlisting{saidas/4-3-echo-invalido.txt}
-\preencher{em \code{saidas/4-3-echo-invalido.txt}, colar a saída do comando (esperado: ``bash: echo: write error: Invalid argument'')}
+A mesma validação vale para a interface textual: ao receber uma duração
+nula pelo \code{/proc}, o driver retornou \code{-EINVAL}, que o \emph{shell}
+exibe como ``Argumento inválido'' (o sistema estava configurado em português),
+e a configuração do dispositivo não foi alterada.

@@ -1,1 +1,11 @@
 $ cat /proc/semaforo
+Estado: AMARELO
+Sinal atual: AMARELO
+Ciclo: ATIVO
+Duracoes (s): verde=2, amarelo=1, vermelho=2
+Transicoes: 7 (verde->amarelo=3, amarelo->vermelho=2, vermelho->verde=2)
+Ciclos completos: 2
+Aberturas (/dev): total=3, ativas=0
+Leituras: total=1 (dev=0, proc=1)
+Escritas: total=0 (dev=0, proc=0)
+Chamadas ioctl: 10

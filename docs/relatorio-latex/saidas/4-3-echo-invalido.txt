@@ -1,1 +1,2 @@
 $ echo green=0 > /proc/semaforo
+bash: linha 1: echo: erro de escrita: Argumento inválido

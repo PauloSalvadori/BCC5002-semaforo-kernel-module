@@ -1,1 +1,6 @@
 $ sudo ./scripts/load.sh
+Carregando módulo /home/felipe/Documentos/bcc/sistema-operacional/trabalho/BCC5002-semaforo-kernel-module/kernel/semaforo_driver.ko...
+Dispositivo criado em /dev/semaforo (permissões ajustadas para 666).
+Interface procfs criada em /proc/semaforo.
+Últimas mensagens do kernel (dmesg):
+[45211.459955] semaforo_driver: modulo carregado: /dev/semaforo (major=505, minor=0) e /proc/semaforo
