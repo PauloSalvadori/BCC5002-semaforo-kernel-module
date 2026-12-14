@@ -12,9 +12,9 @@
 
 <br><br>
 
-Paulo Henrique Salvadori Junior – RA: PREENCHER
-Felipe Evangelista Gomes – RA: PREENCHER
-PREENCHER (nome completo de macowwwski) – RA: PREENCHER
+Ana Luiza S. Macowski – RA: 2251574
+Felipe Evangelista Gomes – RA: 2551454
+Paulo Henrique Salvadori Junior – RA: 2707330
 
 <br><br><br>
 
@@ -28,7 +28,7 @@ Relatório técnico do projeto “Escrevendo módulos do núcleo Linux”, apres
 <br><br><br>
 
 Campo Mourão
-PREENCHER (mês) de 2026
+13 de dezembro de 2026
 
 </div>
 
@@ -195,7 +195,7 @@ O script `scripts/testes.sh` (executado como root) automatiza: ciclos repetidos 
 
 ## 4. Resultados (solução)
 
-> **PREENCHER:** substituir os blocos abaixo pelas saídas reais obtidas pela equipe. Comandos: `make && sudo ./scripts/testes.sh`.
+Os testes foram executados no ambiente descrito na seção 3.1, com os comandos `make` e `sudo ./scripts/testes.sh`. Os blocos marcados com PREENCHER ainda devem receber as saídas reais.
 
 ### 4.1 Carregamento do módulo
 

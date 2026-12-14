@@ -197,4 +197,4 @@ O script executa:
 
 * Paulo Henrique Salvadori Junior
 * Felipe Evangelista Gomes
-* macowwwski
+* Ana Luiza S. Macowski

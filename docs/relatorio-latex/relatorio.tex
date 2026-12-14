@@ -1,0 +1,757 @@
+% Relatório técnico - BCC5002 Sistemas Operacionais (UTFPR-CM)
+% Controlador de Semáforo Virtual: driver de dispositivo de caractere no núcleo Linux
+%
+% Compilação: pdflatex relatorio.tex (2x) - ou envie este arquivo ao Overleaf.
+% Trechos marcados com \preencher{...} aparecem em vermelho no PDF e devem
+% ser substituídos pelas saídas reais obtidas pela equipe.
+
+\documentclass[12pt,a4paper]{article}
+
+% ---------------------------------------------------------------- pacotes
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage{mathptmx}          % Times para o texto
+\usepackage[scaled=0.92]{helvet}
+\usepackage{microtype}
+\usepackage[top=3cm,left=3cm,bottom=2cm,right=2cm]{geometry}
+\usepackage{setspace}
+\usepackage{indentfirst}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,automata}
+\usepackage{caption}
+\usepackage[hyphens]{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+
+% ---------------------------------------------------------------- aparência
+\onehalfspacing
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0.2em}
+\setlist{nosep,leftmargin=*,itemsep=0.25em}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{0.6em}{\MakeUppercase}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\captionsetup{font=small,labelfont=bf,justification=centering}
+\captionsetup[table]{position=top}
+
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\preencher}[1]{\textcolor{red}{\textbf{[PREENCHER: #1]}}}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\definecolor{fundo}{gray}{0.95}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{fundo},
+  frame=single, rulecolor=\color{gray!60},
+  columns=fullflexible, keepspaces=true,
+  breaklines=true, breakatwhitespace=false,
+  showstringspaces=false,
+  xleftmargin=0.3em, xrightmargin=0.3em,
+  aboveskip=0.8em, belowskip=0.8em,
+  tabsize=4,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+           {ã}{{\~a}}1 {õ}{{\~o}}1 {ç}{{\c{c}}}1 {â}{{\^a}}1 {ê}{{\^e}}1
+}
+\lstdefinestyle{c}{language=C,keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black}\itshape}
+
+\hypersetup{
+  pdftitle={Controlador de Semáforo Virtual: um driver de dispositivo de caractere como módulo do núcleo Linux},
+  pdfauthor={Ana Luiza S. Macowski, Felipe Evangelista Gomes, Paulo Henrique Salvadori Junior},
+}
+
+\begin{document}
+
+% ================================================================ CAPA
+\begin{titlepage}
+  \centering
+  {\bfseries
+  UNIVERSIDADE TECNOLÓGICA FEDERAL DO PARANÁ -- CAMPUS CAMPO MOURÃO\\
+  DEPARTAMENTO ACADÊMICO DE COMPUTAÇÃO -- DACOM\\
+  BACHARELADO EM CIÊNCIA DA COMPUTAÇÃO\par}
+
+  \vspace{3cm}
+
+  {\large
+  Ana Luiza S. Macowski -- RA: 2251574\\
+  Felipe Evangelista Gomes -- RA: 2551454\\
+  Paulo Henrique Salvadori Junior -- RA: 2707330\par}
+
+  \vfill
+
+  {\Large\bfseries
+  CONTROLADOR DE SEMÁFORO VIRTUAL:\\[0.3em]
+  \large UM DRIVER DE DISPOSITIVO DE CARACTERE\\ COMO MÓDULO DO NÚCLEO LINUX\par}
+
+  \vspace{2cm}
+
+  \hfill
+  \begin{minipage}{0.5\textwidth}
+    \singlespacing\small
+    Relatório técnico do projeto ``Escrevendo módulos do núcleo Linux'',
+    apresentado à disciplina BCC5002 -- Sistemas Operacionais, ministrada
+    pelo Prof. Rodrigo Campiolo.
+  \end{minipage}
+
+  \vfill
+
+  Campo Mourão\\
+  13 de dezembro de 2026
+\end{titlepage}
+
+% ================================================================ SUMÁRIO
+\begingroup
+\singlespacing
+\tableofcontents
+\endgroup
+\clearpage
+
+% ================================================================ 1
+\section{Introdução}
+
+O núcleo (\emph{kernel}) de um sistema operacional é a camada de software que
+gerencia diretamente o hardware e oferece serviços às aplicações. No Linux, boa
+parte dessa funcionalidade pode ser acrescentada ao kernel em execução por meio
+de \textbf{módulos carregáveis} (\emph{Loadable Kernel Modules}, LKM), sem
+recompilar nem reiniciar o sistema. Drivers de dispositivo são o exemplo mais
+comum: eles traduzem chamadas de sistema genéricas (\code{open}, \code{read},
+\code{write}, \code{ioctl}, \code{close}) em operações sobre um dispositivo
+específico.
+
+Programar dentro do kernel é diferente de programar em espaço de usuário. Não há
+biblioteca padrão de C, um erro de ponteiro pode derrubar o sistema inteiro, a
+memória do usuário não pode ser acessada diretamente e o código pode ser
+executado simultaneamente por vários processos e por rotinas de interrupção. Por
+isso, conceitos estudados na disciplina, como chamadas de sistema, concorrência,
+exclusão mútua, temporizadores e gerenciamento de recursos, aparecem de forma
+concreta.
+
+Este relatório descreve o desenvolvimento de um \textbf{controlador de semáforo
+de trânsito virtual}, implementado como driver de dispositivo de caractere. O
+dispositivo simula um semáforo cujo sinal muda sozinho (verde, amarelo,
+vermelho) segundo durações configuráveis, e expõe seu estado, sua configuração e
+estatísticas de uso por meio de \code{/dev/semaforo}, \code{/proc/semaforo} e
+comandos \code{ioctl}.
+
+% ================================================================ 2
+\section{Descrição da atividade}
+
+A atividade pede o desenvolvimento, em equipes de três pessoas, de um módulo do
+núcleo Linux que implemente um driver para um dispositivo virtual, atendendo aos
+seguintes requisitos:
+
+\begin{enumerate}
+  \item módulo carregável do kernel escrito em C;
+  \item interface em \code{/proc} para configuração e consulta dos parâmetros do dispositivo;
+  \item arquivo de dispositivo em \code{/dev} para interação com aplicações de usuário;
+  \item operações \code{open()}, \code{release()}, \code{read()} e \code{write()};
+  \item pelo menos três comandos \code{ioctl};
+  \item programa em C que interaja com o dispositivo por \code{/dev};
+  \item consistência dos dados em acessos concorrentes;
+  \item tratamento de erros e validação dos parâmetros recebidos;
+  \item estatísticas de utilização do dispositivo;
+  \item remoção correta de todos os recursos ao finalizar o módulo.
+\end{enumerate}
+
+Entre os dispositivos sugeridos, a equipe escolheu o \textbf{controlador de
+semáforo virtual}, cujas operações são: configurar a duração de cada sinal;
+consultar o estado atual (verde, amarelo ou vermelho); iniciar, pausar e
+reiniciar o ciclo; e contabilizar as mudanças de estado. O código foi mantido em
+um repositório no GitHub, com tarefas divididas em \emph{issues} entre os
+integrantes.
+
+% ================================================================ 3
+\section{Métodos}
+
+\subsection{Ambiente e ferramentas}
+
+\begin{itemize}
+  \item Sistema: Ubuntu 24.04 com kernel Linux 7.0.0-44-generic e headers do
+        kernel instalados (\code{linux-headers-$(uname -r)}), GCC 13.3.
+  \item Compilação do módulo com o sistema \textbf{Kbuild} do próprio kernel:
+        \code{make -C /lib/modules/$(uname -r)/build M=$(PWD)/kernel modules}.
+  \item Programas de usuário compilados com \code{gcc -Wall -Wextra}.
+  \item Controle de versão com Git/GitHub; cada funcionalidade em uma
+        \emph{issue} e em commits separados.
+  \item Mensagens do driver acompanhadas com \code{dmesg}.
+\end{itemize}
+
+\subsection{Organização do código}
+
+\begin{table}[htbp]
+\centering
+\caption{Arquivos do projeto}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+\textbf{Arquivo} & \textbf{Conteúdo} \\
+\midrule
+\code{kernel/semaforo_driver.c} & o driver: estado, timer, \code{file_operations}, \code{proc_ops}, \code{ioctl}, init/exit \\
+\code{kernel/semaforo_ioctl.h}  & comandos \code{ioctl} e structs, incluído também pelos programas de usuário \\
+\code{user/cli_semaforo.c}      & cliente em C com menu e subcomandos \\
+\code{user/teste_concorrencia.c}& teste de estresse com processos e threads \\
+\code{scripts/*.sh}             & carga (\code{load.sh}), descarga (\code{unload.sh}) e bateria de testes (\code{testes.sh}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Estrutura de dados do dispositivo}
+
+Todo o estado do dispositivo fica em uma única instância de
+\code{struct semaforo_dev}:
+
+\begin{itemize}
+  \item identificação e registro: \code{dev_t dev_num}, \code{struct cdev},
+        \code{struct class}, \code{struct device}, \code{proc_dir_entry};
+  \item sincronização: \code{struct mutex cmd_mutex} e \code{spinlock_t state_lock};
+  \item temporização: \code{struct timer_list timer};
+  \item estado: sinal atual (\code{enum semaforo_state}), indicador \code{running}
+        e indicador \code{exiting} (descarga em andamento);
+  \item configuração: durações de verde, amarelo e vermelho, em segundos;
+  \item estatísticas: total de transições, transições por tipo, ciclos
+        completos, aberturas (total e ativas), leituras e escritas separadas por
+        \code{/dev} e \code{/proc}, e chamadas \code{ioctl}.
+\end{itemize}
+
+\subsection{Inicialização e finalização do módulo}
+
+A função \code{semaforo_init} (registrada com \code{module_init}) executa, em
+ordem:
+
+\begin{enumerate}
+  \item inicializa o mutex, o spinlock e o timer (\code{timer_setup}) e coloca os
+        valores padrão (verde 5\,s, amarelo 2\,s, vermelho 5\,s, ciclo pausado);
+  \item reserva dinamicamente um número \emph{major/minor} com
+        \code{alloc_chrdev_region};
+  \item associa as \code{file_operations} a um \code{cdev} e o registra com
+        \code{cdev_add};
+  \item cria a classe (\code{class_create}) e o nó \code{/dev/semaforo}
+        (\code{device_create}), que o \emph{udev} materializa no sistema de
+        arquivos;
+  \item cria \code{/proc/semaforo} com \code{proc_create}.
+\end{enumerate}
+
+Se qualquer etapa falhar, a função desfaz as etapas anteriores na ordem inversa,
+usando a técnica de rótulos \code{goto err_*} recomendada no kernel, e retorna o
+código de erro. Assim, uma falha parcial não deixa recursos alocados.
+
+A função \code{semaforo_exit} (registrada com \code{module_exit}) remove primeiro
+as interfaces (\code{proc_remove}, \code{device_destroy}, \code{class_destroy},
+\code{cdev_del}, \code{unregister_chrdev_region}), para que nenhum novo acesso
+comece. Em seguida, marca \code{exiting = true} sob o spinlock e encerra o timer
+com \code{timer_shutdown_sync}, que espera um callback em execução terminar e
+impede que o timer seja rearmado. Por último, destrói o mutex. Como o
+\code{cdev} tem \code{owner = THIS_MODULE}, o kernel recusa o \code{rmmod}
+enquanto houver algum descritor aberto para \code{/dev/semaforo}.
+
+\subsection{Máquina de estados e temporizador}
+
+O ciclo é uma máquina de estados de três estados, ilustrada na
+Figura~\ref{fig:estados}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    estado/.style={circle,draw,thick,minimum size=2.3cm,font=\small\bfseries},
+    >={Stealth[length=3mm]}, node distance=3.2cm]
+  \node[estado,fill=green!25]  (v) {VERDE};
+  \node[estado,fill=yellow!35,right=of v] (a) {AMARELO};
+  \node[estado,fill=red!25,right=of a]   (r) {VERMELHO};
+  \draw[->,thick] (v) -- node[above,font=\small]{\code{green_sec}} (a);
+  \draw[->,thick] (a) -- node[above,font=\small]{\code{yellow_sec}} (r);
+  \draw[->,thick] (r.south) to[bend left=35]
+     node[below,font=\small,align=center]{\code{red_sec}\\(ciclo completo)} (v.south);
+\end{tikzpicture}
+\caption{Máquina de estados do semáforo; cada transição ocorre quando expira a duração do sinal atual.}
+\label{fig:estados}
+\end{figure}
+
+O temporizador é um \code{struct timer_list}. Quando o ciclo está ativo,
+\code{semaforo_arm_timer_locked} agenda o próximo disparo para
+\code{jiffies + msecs_to_jiffies(duracao * 1000)}. Ao expirar, o kernel executa
+\code{semaforo_timer_cb} em contexto de \emph{softirq}. O callback adquire o
+spinlock, avança para o próximo estado, incrementa os contadores
+correspondentes (por exemplo, vermelho$\rightarrow$verde também incrementa
+\code{ciclos_completos}), rearma o timer com a duração do novo sinal e libera o
+lock. Se o ciclo foi pausado ou o módulo está sendo descarregado, o callback
+retorna sem rearmar.
+
+Uma alteração de duração passa a valer na próxima troca de sinal, sem
+interromper o sinal atual. As operações de controle estão na
+Tabela~\ref{tab:controle}.
+
+\begin{table}[htbp]
+\centering
+\caption{Operações de controle do ciclo}
+\label{tab:controle}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+\textbf{Operação} & \textbf{Comportamento} \\
+\midrule
+iniciar (\code{start}, \code{INICIAR})       & \code{running = true} e arma o timer a partir do sinal atual; não faz nada se já está ativo \\
+pausar (\code{pause}, \code{PAUSAR})         & \code{running = false} e cancela o timer de forma síncrona; o sinal atual é mantido \\
+reiniciar (\code{restart}, \code{REINICIAR}) & cancela o timer, volta ao VERDE e reinicia o ciclo, mantendo durações e estatísticas \\
+restaurar (\code{reset})                     & para o ciclo e restaura durações padrão e contadores de transição \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{\texorpdfstring{Operações de arquivo (\code{/dev/semaforo})}{Operações de arquivo (/dev/semaforo)}}
+
+\begin{itemize}
+  \item \textbf{\code{open}/\code{release}:} atualizam os contadores de aberturas
+        totais e ativas.
+  \item \textbf{\code{read}:} tira um \emph{snapshot} do dispositivo, formata um
+        relatório textual e copia para o usuário com \code{copy_to_user},
+        respeitando o deslocamento \code{*ppos}. Isso permite leituras parciais
+        (por exemplo, byte a byte) e devolve 0 no fim do arquivo, como
+        \code{cat} espera. A leitura só é contada uma vez por abertura (quando
+        \code{*ppos == 0}).
+  \item \textbf{\code{write}:} recebe um comando textual (\code{start},
+        \code{pause}, \code{restart}, \code{reset}, \code{green=N},
+        \code{yellow=N}, \code{red=N}). O tamanho é validado
+        ($1 \le \text{count} < 64$), os dados vêm do usuário por
+        \code{copy_from_user}, espaços e \code{\n} são removidos com
+        \code{strim} e o comando é interpretado. Números são convertidos com
+        \code{kstrtouint}, que rejeita sinais e caracteres extras.
+\end{itemize}
+
+\subsection{\texorpdfstring{Interface \code{/proc/semaforo}}{Interface /proc/semaforo}}
+
+Criada com \code{proc_create} e uma \code{struct proc_ops}. A leitura usa a
+interface \code{seq_file} (\code{single_open} + \code{seq_read}), que cuida dos
+\emph{buffers} e deslocamentos; o conteúdo é o mesmo relatório de
+\code{/dev/semaforo}. A escrita reaproveita o mesmo tratador de comandos do
+\code{/dev}, o que garante as mesmas regras de validação nos dois caminhos. As
+estatísticas distinguem acessos por \code{/dev} e por \code{/proc}.
+
+\subsection{\texorpdfstring{Comandos \code{ioctl}}{Comandos ioctl}}
+
+O arquivo \code{kernel/semaforo_ioctl.h} é compartilhado entre o driver e os
+programas de usuário, de modo que os dois lados usam exatamente as mesmas
+definições. Os comandos são construídos com as macros \code{_IO}, \code{_IOR} e
+\code{_IOW}, que codificam no número do comando o \emph{magic number}
+(\code{'S'}), um número sequencial, a direção da transferência e o tamanho do
+argumento. As structs usam apenas tipos de tamanho fixo (\code{__u32},
+\code{__u64}) e não têm \emph{padding} implícito; por isso o mesmo layout vale
+para processos de 32 e 64 bits (\code{compat_ioctl = compat_ptr_ioctl}). Os
+comandos estão na Tabela~\ref{tab:ioctl}.
+
+\begin{table}[htbp]
+\centering
+\caption{Comandos \code{ioctl} do driver}
+\label{tab:ioctl}
+\begin{tabularx}{\textwidth}{@{}llL@{}}
+\toprule
+\textbf{Comando} & \textbf{Macro} & \textbf{Função} \\
+\midrule
+\code{SEMAFORO_IOC_SET_DURACOES} & \code{_IOW} & define as três durações de uma vez \\
+\code{SEMAFORO_IOC_GET_DURACOES} & \code{_IOR} & consulta as durações \\
+\code{SEMAFORO_IOC_CONTROLE}     & \code{_IOW} & \code{INICIAR}, \code{PAUSAR} ou \code{REINICIAR} o ciclo \\
+\code{SEMAFORO_IOC_GET_STATUS}   & \code{_IOR} & estado atual e todas as estatísticas \\
+\code{SEMAFORO_IOC_ZERAR_STATS}  & \code{_IO}  & zera os contadores de estatística \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+O trecho a seguir mostra a definição dos comandos no header compartilhado:
+
+\begin{lstlisting}[style=c]
+#define SEMAFORO_IOC_MAGIC 'S'
+
+struct semaforo_duracoes {
+	__u32 verde;
+	__u32 amarelo;
+	__u32 vermelho;
+	__u32 reservado; /* deve ser 0 */
+};
+
+#define SEMAFORO_IOC_SET_DURACOES _IOW(SEMAFORO_IOC_MAGIC, 1, struct semaforo_duracoes)
+#define SEMAFORO_IOC_GET_DURACOES _IOR(SEMAFORO_IOC_MAGIC, 2, struct semaforo_duracoes)
+#define SEMAFORO_IOC_CONTROLE     _IOW(SEMAFORO_IOC_MAGIC, 3, __u32)
+#define SEMAFORO_IOC_GET_STATUS   _IOR(SEMAFORO_IOC_MAGIC, 4, struct semaforo_status)
+#define SEMAFORO_IOC_ZERAR_STATS  _IO(SEMAFORO_IOC_MAGIC, 5)
+\end{lstlisting}
+
+O tratador \code{semaforo_ioctl} primeiro confere se o \emph{magic number} e o
+número do comando pertencem ao driver; caso contrário, retorna \code{-ENOTTY},
+como manda a convenção do kernel. Em \code{SET_DURACOES}, a struct inteira é
+copiada do usuário e \textbf{todas} as durações são validadas antes de qualquer
+alteração. Assim, uma entrada parcialmente inválida não modifica o dispositivo,
+e as três durações são gravadas juntas dentro do spinlock, de modo que nenhum
+leitor observa uma combinação misturada. Nas consultas, a struct de saída é
+zerada com \code{memset} antes de ser preenchida, para não vazar bytes da pilha
+do kernel ao usuário.
+
+\subsection{Concorrência e sincronização}
+
+O mesmo estado é acessado por vários contextos ao mesmo tempo:
+
+\begin{itemize}
+  \item processos e threads diferentes chamando \code{read}, \code{write} e
+        \code{ioctl} em \code{/dev} e \code{/proc};
+  \item o callback do timer, executado em \emph{softirq}, que interrompe
+        qualquer um desses contextos.
+\end{itemize}
+
+Foram usados dois mecanismos complementares:
+
+\begin{enumerate}
+  \item \textbf{\code{spinlock_t state_lock}}, adquirido com
+        \code{spin_lock_irqsave}. Protege o estado, as durações e todos os
+        contadores. O spinlock é necessário porque o callback do timer roda em
+        contexto atômico e não pode dormir; desabilitar as interrupções locais
+        evita que o callback interrompa, na mesma CPU, um processo que já detém
+        o lock, o que causaria \emph{deadlock}. As seções críticas são curtas e
+        sem chamadas que dormem: a formatação de texto e o \code{copy_to_user}
+        acontecem fora delas, sobre um \emph{snapshot}.
+  \item \textbf{\code{struct mutex cmd_mutex}} serializa os comandos que mudam o
+        estado (escritas e \code{ioctl} de configuração/controle). Pausar e
+        reiniciar precisam chamar \code{timer_delete_sync}, que \textbf{espera} o
+        callback terminar. Essa espera não pode ocorrer com o spinlock retido,
+        porque o callback tenta adquirir o mesmo spinlock. O mutex garante que
+        dois comandos não se intercalem enquanto o spinlock é liberado para essa
+        espera. O mutex é obtido com \code{mutex_lock_interruptible}, de modo que
+        um processo esperando pode ser interrompido por um sinal
+        (\code{-ERESTARTSYS}).
+\end{enumerate}
+
+O trecho abaixo, da operação de pausa, mostra a regra de nunca esperar o timer
+com o spinlock retido:
+
+\begin{lstlisting}[style=c]
+spin_lock_irqsave(&semaforo.state_lock, flags);
+was_running = semaforo.running;
+semaforo.running = false;          /* o callback não rearma mais */
+spin_unlock_irqrestore(&semaforo.state_lock, flags);
+
+if (was_running)
+	/* espera o callback terminar, já sem o spinlock */
+	timer_delete_sync(&semaforo.timer);
+\end{lstlisting}
+
+\subsection{Tratamento de erros e validação}
+
+\begin{table}[htbp]
+\centering
+\caption{Erros retornados pelo driver}
+\label{tab:erros}
+\begin{tabularx}{\textwidth}{@{}Ll@{}}
+\toprule
+\textbf{Situação} & \textbf{Retorno} \\
+\midrule
+comando textual desconhecido, vazio ou com 64 bytes ou mais & \code{-EINVAL} \\
+duração fora de $[1, 3600]$\,s, não numérica ou negativa     & \code{-EINVAL} \\
+ação de controle inválida ou campo \code{reservado} $\neq 0$ & \code{-EINVAL} \\
+ponteiro de usuário inválido em \code{read}/\code{write}/\code{ioctl} & \code{-EFAULT} \\
+comando \code{ioctl} de outro driver ou inexistente         & \code{-ENOTTY} \\
+sinal recebido enquanto aguarda o mutex                     & \code{-ERESTARTSYS} (usuário vê \code{EINTR}) \\
+falha em qualquer etapa do \code{init}                      & código da etapa, com rollback \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+A Tabela~\ref{tab:erros} resume os erros. Entradas rejeitadas são registradas
+com \code{pr_warn} no log do kernel.
+
+\subsection{Programas de usuário}
+
+O \textbf{\code{cli_semaforo}} usa apenas \code{open}, \code{read},
+\code{write}, \code{ioctl} e \code{close}. Sem argumentos, apresenta um menu
+interativo; com argumentos, executa subcomandos (\code{status}, \code{info},
+\code{duracoes V A R}, \code{iniciar}, \code{pausar}, \code{reiniciar},
+\code{zerar}, \code{enviar "<cmd>"}, \code{monitor N ms}). O subcomando
+\code{testar-erros} executa, contra o driver real, uma bateria que verifica se
+cada entrada inválida devolve o \code{errno} esperado e se o estado do
+dispositivo permanece inalterado.
+
+O \textbf{\code{teste_concorrencia}} inicia o ciclo e cria $P$ processos com
+$T$ threads cada. Durante $S$ segundos, cada thread repete \code{SET_DURACOES}
+(sempre com as três durações iguais), \code{GET_DURACOES}, \code{GET_STATUS},
+escrita em \code{/dev} e em \code{/proc} e leitura de ambos. As durações ficam
+entre 1 e 3\,s e o teste dura pelo menos 4\,s, então o callback do timer troca de
+sinal enquanto as threads usam o dispositivo. O número de iterações feitas por
+todas as threads é somado em memória compartilhada entre os processos
+(\code{mmap} com \code{MAP_SHARED} e soma atômica). O programa verifica:
+
+\begin{itemize}
+  \item que nenhuma leitura de durações encontra valores diferentes entre si
+        (atomicidade da atualização);
+  \item invariantes do estado (transições $=$ soma das transições por tipo;
+        ciclos completos $=$ transições vermelho$\rightarrow$verde);
+  \item que os contadores finais são exatamente iguais ao número de operações
+        feitas, isto é, que nenhum incremento foi perdido por condição de
+        corrida;
+  \item que houve ao menos uma troca de sinal pelo timer durante o teste.
+\end{itemize}
+
+Uma primeira versão do teste usava um número fixo de iterações e terminava em
+menos de 1\,s, antes da primeira troca de sinal, o que deixava de exercitar a
+concorrência com o timer. Por isso ele passou a ser limitado por tempo. Pelo
+mesmo motivo, as mensagens de abertura e fechamento do dispositivo passaram de
+\code{pr_info} para \code{pr_debug}: o teste abre o dispositivo milhões de vezes
+e inundava o log do kernel.
+
+\subsection{Bateria de testes}
+
+O script \code{scripts/testes.sh} (executado como root) automatiza: ciclos
+repetidos de \code{insmod}/\code{rmmod}, conferindo a criação e remoção de
+\code{/dev/semaforo}, \code{/proc/semaforo}, \code{/sys/class/semaforo_class} e
+da entrada em \code{/proc/devices}; testes funcionais de cada operação; os testes
+de erro; o teste de concorrência; tentativa de \code{rmmod} com o dispositivo
+aberto; e a análise do \code{dmesg} (e do \code{kmemleak}, quando disponível) em
+busca de \code{BUG}, \code{WARNING} ou \code{Oops}.
+
+% ================================================================ 4
+\section{Resultados (solução)}
+
+Os testes foram executados no ambiente descrito na Seção~3.1, com os comandos
+\code{make} e \code{sudo ./scripts/testes.sh}. As saídas abaixo foram copiadas
+do terminal.
+
+\subsection{Carregamento do módulo}
+
+\begin{lstlisting}
+$ sudo ./scripts/load.sh
+\end{lstlisting}
+\preencher{saída do script e trecho do dmesg com ``modulo carregado: /dev/semaforo (major=\ldots, minor=0) e /proc/semaforo''}
+
+\subsection{Funcionamento do ciclo}
+
+\begin{lstlisting}
+$ ./user/cli_semaforo duracoes 2 1 2
+$ ./user/cli_semaforo iniciar
+$ ./user/cli_semaforo monitor 8 1000
+\end{lstlisting}
+\preencher{sequência VERDE $\rightarrow$ AMARELO $\rightarrow$ VERMELHO $\rightarrow$ VERDE com transições aumentando}
+
+\begin{lstlisting}
+$ cat /proc/semaforo
+\end{lstlisting}
+\preencher{saída do comando}
+
+\subsection{Validação e tratamento de erros}
+
+A saída do subcomando \code{testar-erros} mostra que cada entrada inválida foi
+recusada com o código de erro esperado e que os valores-limite foram aceitos:
+
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+$ ./user/cli_semaforo testar-erros
+== ioctl: validacao de parametros ==
+  [ OK ] SET_DURACOES verde=0                                       -> EINVAL
+  [ OK ] SET_DURACOES vermelho=3601 (acima do maximo)               -> EINVAL
+  [ OK ] SET_DURACOES amarelo=UINT32_MAX                            -> EINVAL
+  [ OK ] SET_DURACOES com campo reservado != 0                      -> EINVAL
+  [ OK ] duracoes inalteradas apos entradas invalidas
+  [ OK ] CONTROLE acao=0                                            -> EINVAL
+  [ OK ] CONTROLE acao=99                                           -> EINVAL
+== ioctl: ponteiros invalidos ==
+  [ OK ] GET_STATUS com ponteiro NULL                               -> EFAULT
+  [ OK ] GET_STATUS com ponteiro 0x1                                -> EFAULT
+  [ OK ] GET_DURACOES com ponteiro de kernel                        -> EFAULT
+  [ OK ] SET_DURACOES com ponteiro NULL                             -> EFAULT
+  [ OK ] CONTROLE com ponteiro NULL                                 -> EFAULT
+  [ OK ] duracoes inalteradas apos ponteiros invalidos
+== ioctl: comandos invalidos ==
+  [ OK ] magic number diferente (_IO('X', 1))                       -> ENOTTY
+  [ OK ] numero de comando 0                                        -> ENOTTY
+  [ OK ] numero de comando acima de MAXNR                           -> ENOTTY
+  [ OK ] numero valido com direcao/tamanho errados                  -> ENOTTY
+== ioctl: valores-limite aceitos ==
+  [ OK ] SET_DURACOES todos = minimo (1 s)                          -> sucesso
+  [ OK ] SET_DURACOES todos = maximo (3600 s)                       -> sucesso
+  [ OK ] PAUSAR                                                     -> sucesso
+  [ OK ] PAUSAR novamente (idempotente)                             -> sucesso
+  [ OK ] INICIAR                                                    -> sucesso
+  [ OK ] INICIAR novamente (idempotente)                            -> sucesso
+  [ OK ] REINICIAR                                                  -> sucesso
+  [ OK ] apos REINICIAR: sinal VERDE e ciclo ATIVO
+== write(): comandos textuais invalidos ==
+  [ OK ] write "foo"                                                -> EINVAL
+  [ OK ] write "green=0"                                            -> EINVAL
+  [ OK ] write "red=3601"                                           -> EINVAL
+  [ OK ] write "yellow=abc"                                         -> EINVAL
+  [ OK ] write "green=" (sem valor)                                 -> EINVAL
+  [ OK ] write "green=-5"                                           -> EINVAL
+  [ OK ] write apenas espacos                                       -> EINVAL
+  [ OK ] write com ponteiro invalido                                -> EFAULT
+== write(): tamanho no limite do buffer (64 bytes) ==
+  [ OK ] write com 63 bytes (maximo aceito)                         -> sucesso
+  [ OK ] write com 64 bytes (excede o buffer)                       -> EINVAL
+== read(): leituras parciais e fim de arquivo ==
+  [ OK ] leitura byte a byte reconstroi o relatorio completo
+  [ OK ] read apos EOF retorna 0                                    -> sucesso
+  [ OK ] read com ponteiro invalido                                 -> EFAULT
+
+Resultado: 38 ok, 0 falha(s)
+\end{lstlisting}
+
+\begin{lstlisting}
+$ echo green=0 > /proc/semaforo
+\end{lstlisting}
+\preencher{saída do comando (esperado: ``bash: echo: write error: Invalid argument'')}
+
+\subsection{Concorrência}
+
+\begin{lstlisting}
+$ ./user/teste_concorrencia 4 8 6
+Teste de concorrencia: 4 processos x 8 threads durante 6 s
+Iteracoes completas: 1878613 (313102/s)
+Erros de syscall/violacoes nas threads: nenhum
+Conferencia dos contadores (nenhum incremento pode ser perdido):
+  [ OK ] chamadas_ioctl         esperado=5635842    obtido=5635842
+  [ OK ] escritas_dev           esperado=1878613    obtido=1878613
+  [ OK ] escritas_proc          esperado=1878613    obtido=1878613
+  [ OK ] leituras_dev           esperado=1878613    obtido=1878613
+  [ OK ] leituras_proc          esperado=1878613    obtido=1878613
+  [ OK ] aberturas_total        esperado=1878645    obtido=1878645
+  [ OK ] aberturas_ativas       esperado=1          obtido=1
+  [ OK ] transicoes (soma)      esperado=3          obtido=3
+  [ OK ] transicoes do timer    minimo=1            obtido=3
+RESULTADO: OK
+\end{lstlisting}
+
+Em 6 segundos, 32 threads distribuídas em 4 processos executaram quase 1,9
+milhão de iterações (cerca de 13 milhões de chamadas de sistema sobre o
+dispositivo), enquanto o timer trocava de sinal. Nenhuma leitura encontrou as
+três durações parcialmente atualizadas, nenhuma invariante foi violada e todos os
+contadores do driver bateram exatamente com o número de operações feitas: nenhum
+incremento foi perdido. Isso evidencia que o spinlock e o mutex garantem a
+consistência dos dados sob acesso concorrente.
+
+\subsection{Liberação de recursos}
+
+\begin{lstlisting}
+$ sudo ./scripts/testes.sh
+
+== 1. Ciclos de insmod/rmmod (10 vezes) ==
+  [ OK ] 10 ciclos sem falhas e sem recursos remanescentes
+...
+== 5. Remoção com dispositivo em uso ==
+  [ OK ] rmmod recusado com descritor aberto
+
+== 6. Descarga final e verificação do kernel ==
+  [ OK ] rmmod final
+  [ OK ] todos os recursos liberados (/dev, /proc, /sys/class, chrdev)
+  [ OK ] dmesg sem BUG/WARNING/Oops (2930 linhas do módulo)
+  [INFO] kmemleak indisponível neste kernel (CONFIG_DEBUG_KMEMLEAK); verificação pulada
+
+Resumo: 22 ok, 0 falha(s)
+\end{lstlisting}
+
+Após dez ciclos de carga e descarga, e após o uso intenso descrito acima, o
+\code{rmmod} removeu \code{/dev/semaforo}, \code{/proc/semaforo}, a classe em
+\code{/sys/class} e o número de dispositivo em \code{/proc/devices}, sem nenhuma
+mensagem de erro do kernel. Enquanto havia um descritor aberto, o kernel recusou
+a remoção do módulo, como esperado pelo uso de \code{owner = THIS_MODULE}. A
+verificação com \code{kmemleak} não foi feita porque o kernel de distribuição
+usado não tem essa opção habilitada.
+
+\subsection{Atendimento aos requisitos}
+
+\begin{table}[htbp]
+\centering
+\caption{Requisitos do trabalho e onde foram atendidos}
+\label{tab:requisitos}
+\begin{tabularx}{\textwidth}{@{}rlL@{}}
+\toprule
+\textbf{\#} & \textbf{Requisito} & \textbf{Onde está implementado} \\
+\midrule
+1  & Módulo carregável em C          & \code{semaforo_init}/\code{semaforo_exit}, \code{module_init}/\code{module_exit} \\
+2  & Interface \code{/proc}          & \code{semaforo_proc_ops}: leitura via \code{seq_file} e escrita de comandos \\
+3  & Arquivo em \code{/dev}          & \code{alloc_chrdev_region}, \code{cdev_add}, \code{class_create}, \code{device_create} \\
+4  & \code{open}/\code{release}/\code{read}/\code{write} & \code{semaforo_fops} \\
+5  & $\geq 3$ \code{ioctl}           & 5 comandos em \code{semaforo_ioctl.h} (\code{_IO}, \code{_IOR}, \code{_IOW}) \\
+6  & Programa em C                   & \code{user/cli_semaforo.c} e \code{user/teste_concorrencia.c} \\
+7  & Consistência concorrente        & spinlock + mutex e snapshot; verificado por \code{teste_concorrencia} \\
+8  & Erros e validação               & Seção~3.10; verificado por \code{cli_semaforo testar-erros} \\
+9  & Estatísticas                    & transições, ciclos, aberturas, leituras, escritas e \code{ioctl} (\code{GET_STATUS} e \code{/proc}) \\
+10 & Liberação de recursos           & \code{semaforo_exit}, rollback no \code{init}, ciclos de \code{insmod}/\code{rmmod} em \code{testes.sh} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ================================================================ 5
+\section{Conclusão}
+
+O projeto resultou em um driver de dispositivo de caractere funcional que atende
+aos dez requisitos do trabalho (Tabela~\ref{tab:requisitos}). O semáforo virtual
+troca de sinal sozinho por meio de um temporizador do kernel, pode ser
+configurado e controlado por três interfaces (escrita textual em \code{/dev} e
+\code{/proc} e cinco comandos \code{ioctl}) e mantém estatísticas de uso.
+
+O principal aprendizado foi lidar com a concorrência dentro do kernel. O
+callback do temporizador, executado em contexto atômico, impôs o uso de spinlock
+com interrupções desabilitadas. A necessidade de esperar o término desse
+callback ao pausar o ciclo exigiu um segundo nível de sincronização (mutex), com
+o cuidado de nunca esperar o timer segurando o spinlock. Também ficou clara a
+importância da separação entre memória do kernel e do usuário
+(\code{copy_from_user}/\code{copy_to_user}), da validação completa antes de
+alterar o estado e da liberação ordenada dos recursos, já que um erro nesse
+nível compromete todo o sistema.
+
+Como trabalhos futuros, seria possível: permitir várias instâncias do
+dispositivo (vários \emph{minors}, um por cruzamento); oferecer leitura
+bloqueante que acorde o processo a cada troca de sinal (\code{wait_queue} e
+\code{poll}); e configurar as durações iniciais por parâmetros do módulo
+(\code{module_param}).
+
+% ================================================================ 6
+\section*{Referências}
+\addcontentsline{toc}{section}{Referências}
+
+\begingroup
+\singlespacing
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.8em}
+\raggedright
+
+SILBERSCHATZ, A.; GALVIN, P. B.; GAGNE, G. \textbf{Fundamentos de Sistemas
+Operacionais}. Capítulo 2, Projetos de Programação: Criando módulos do kernel.
+
+SALZMAN, P. J. et al. \textbf{The Linux Kernel Module Programming Guide}.
+Disponível em: \url{https://sysprog21.github.io/lkmpg/}. Acesso em: 11 nov. 2025.
+
+\textbf{From Novice to Expert: Building Robust Linux Character Device Drivers}.
+Disponível em:
+\url{https://cbtw.tech/insights/from-novice-to-expert-building-robust-linux-character-device-drivers}.
+Acesso em: 11 nov. 2025.
+
+\textbf{Character device drivers}. Linux Kernel Labs. Disponível em:
+\url{https://linux-kernel-labs.github.io/refs/heads/master/labs/device_drivers.html}.
+Acesso em: 11 nov. 2025.
+
+MOLLOY, D. \textbf{Writing a Linux Kernel Module --- Part 1: Introduction}.
+Disponível em:
+\url{http://derekmolloy.ie/writing-a-linux-kernel-module-part-1-introduction/}.
+
+\textbf{Writing a Simple Linux Kernel Module}. Disponível em:
+\url{https://blog.sourcerer.io/writing-a-simple-linux-kernel-module-d9dc3762c234}.
+
+CORBET, J.; RUBINI, A.; KROAH-HARTMAN, G. \textbf{Linux Device Drivers}. 3. ed.
+Sebastopol: O'Reilly, 2005. Disponível em: \url{https://lwn.net/Kernel/LDD3/}.
+
+\textbf{Howto: Display List of Modules or Device Drivers In the Linux Kernel}.
+Disponível em:
+\url{https://www.cyberciti.biz/faq/howto-display-list-of-modules-or-device-drivers-in-the-linux-kernel/}.
+
+RED HAT. \textbf{Working with Kernel Modules}. Red Hat Enterprise Linux 6
+Deployment Guide, cap. 31. Disponível em:
+\url{https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/6/html/deployment_guide/ch-working_with_kernel_modules}.
+
+THE LINUX KERNEL DOCUMENTATION. \textbf{ioctl based interfaces} e
+\textbf{Unreliable Guide To Locking}. Disponível em:
+\url{https://docs.kernel.org/}.
+
+\endgroup
+
+\end{document}
