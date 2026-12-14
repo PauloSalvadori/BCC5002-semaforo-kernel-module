@@ -234,6 +234,7 @@ int main(int argc, char *argv[])
 {
 	struct semaforo_status antes, st;
 	struct semaforo_duracoes orig;
+	struct semaforo_duracoes um_segundo = { 1, 1, 1, 0 };
 	unsigned long long ops;
 	unsigned int i;
 	uint32_t acao;
@@ -262,10 +263,16 @@ int main(int argc, char *argv[])
 		return 2;
 	}
 
+	/*
+	 * Começa com durações de 1 s: o timer é armado com a duração do sinal
+	 * atual, então durações antigas longas (até 3600 s) atrasariam a
+	 * primeira troca para depois do fim do teste.
+	 */
 	acao = SEMAFORO_ACAO_INICIAR;
 	if (ioctl(fd, SEMAFORO_IOC_GET_STATUS, &antes) < 0 ||
 	    ioctl(fd, SEMAFORO_IOC_GET_DURACOES, &orig) < 0 ||
 	    ioctl(fd, SEMAFORO_IOC_ZERAR_STATS) < 0 ||
+	    ioctl(fd, SEMAFORO_IOC_SET_DURACOES, &um_segundo) < 0 ||
 	    ioctl(fd, SEMAFORO_IOC_CONTROLE, &acao) < 0) {
 		perror("ioctl inicial");
 		return 2;
@@ -314,8 +321,9 @@ int main(int argc, char *argv[])
 	printf("Erros de syscall/violacoes nas threads: %s\n",
 	       filhos_ok ? "nenhum" : "HOUVE (ver stderr)");
 	printf("Conferencia dos contadores (nenhum incremento pode ser perdido):\n");
-	/* 3 ioctls por iteração + INICIAR + GET_STATUS final (ZERAR zerou o contador). */
-	falhas += conferir("chamadas_ioctl", 3 * ops + 2, st.chamadas_ioctl);
+	/* 3 ioctls por iteração + SET_DURACOES, INICIAR e GET_STATUS final do
+	 * processo pai (ZERAR zerou o próprio contador). */
+	falhas += conferir("chamadas_ioctl", 3 * ops + 3, st.chamadas_ioctl);
 	falhas += conferir("escritas_dev", ops, st.escritas_dev);
 	falhas += conferir("escritas_proc", ops, st.escritas_proc);
 	falhas += conferir("leituras_dev", ops, st.leituras_dev);
