@@ -5,11 +5,12 @@
 #      /dev/semaforo, /proc/semaforo, classe em /sys e região chrdev.
 #   2. Testes funcionais pelo cliente em C (read/write/ioctl).
 #   3. Testes de erro e estados-limite (cli_semaforo testar-erros).
-#   4. Teste de concorrência (processos + threads em /dev e /proc).
+#   4. Teste de concorrência (processos + threads em /dev e /proc enquanto
+#      o timer troca os sinais).
 #   5. rmmod com descritor aberto deve ser recusado (módulo em uso).
 #   6. Varredura do dmesg por BUG/WARNING/Oops e kmemleak (se disponível).
 #
-# Uso: sudo ./scripts/testes.sh [ciclos_insmod] [processos] [threads] [iteracoes]
+# Uso: sudo ./scripts/testes.sh [ciclos_insmod] [processos] [threads] [segundos]
 set -uo pipefail
 
 MODULE_NAME="semaforo_driver"
@@ -25,7 +26,7 @@ SYS_CLASS="/sys/class/semaforo_class"
 CICLOS="${1:-10}"
 PROCS="${2:-4}"
 THREADS="${3:-8}"
-ITERS="${4:-200}"
+SEGUNDOS="${4:-6}"
 
 PASS=0
 FAIL=0
@@ -106,8 +107,8 @@ secao "3. Testes de erro e estados-limite"
 if "$CLI" testar-erros; then ok "cli_semaforo testar-erros"; else nok "cli_semaforo testar-erros"; fi
 if echo "invalido" > "$PROC_PATH" 2>/dev/null; then nok "/proc aceitou comando inválido"; else ok "/proc rejeita comando inválido"; fi
 
-secao "4. Concorrência ($PROCS processos x $THREADS threads x $ITERS iterações)"
-if "$CONC" "$PROCS" "$THREADS" "$ITERS"; then ok "teste_concorrencia"; else nok "teste_concorrencia"; fi
+secao "4. Concorrência ($PROCS processos x $THREADS threads durante $SEGUNDOS s)"
+if "$CONC" "$PROCS" "$THREADS" "$SEGUNDOS"; then ok "teste_concorrencia"; else nok "teste_concorrencia"; fi
 
 # Leitores de shell concorrentes em /proc e /dev + comandos via cliente.
 pids=()
