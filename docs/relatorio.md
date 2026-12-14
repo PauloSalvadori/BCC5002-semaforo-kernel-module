@@ -280,15 +280,45 @@ PREENCHER (bash: echo: write error: Invalid argument)
 
 ```text
 $ ./user/teste_concorrencia 4 8 6
-PREENCHER (conferência dos contadores, "transicoes do timer" >= 1 e "RESULTADO: OK")
+Teste de concorrencia: 4 processos x 8 threads durante 6 s
+Iteracoes completas: 1878613 (313102/s)
+Erros de syscall/violacoes nas threads: nenhum
+Conferencia dos contadores (nenhum incremento pode ser perdido):
+  [ OK ] chamadas_ioctl         esperado=5635842    obtido=5635842
+  [ OK ] escritas_dev           esperado=1878613    obtido=1878613
+  [ OK ] escritas_proc          esperado=1878613    obtido=1878613
+  [ OK ] leituras_dev           esperado=1878613    obtido=1878613
+  [ OK ] leituras_proc          esperado=1878613    obtido=1878613
+  [ OK ] aberturas_total        esperado=1878645    obtido=1878645
+  [ OK ] aberturas_ativas       esperado=1          obtido=1
+  [ OK ] transicoes (soma)      esperado=3          obtido=3
+  [ OK ] transicoes do timer    minimo=1            obtido=3
+RESULTADO: OK
 ```
+
+Em 6 segundos, 32 threads distribuídas em 4 processos executaram quase 1,9 milhão de iterações (cerca de 13 milhões de chamadas de sistema sobre o dispositivo), enquanto o timer trocava de sinal. Nenhuma leitura encontrou as três durações parcialmente atualizadas, nenhuma invariante foi violada e todos os contadores do driver bateram exatamente com o número de operações feitas: nenhum incremento foi perdido. Isso evidencia que o spinlock e o mutex garantem a consistência dos dados sob acesso concorrente.
 
 ### 4.5 Liberação de recursos
 
 ```text
 $ sudo ./scripts/testes.sh
-PREENCHER (resumo final "Resumo: N ok, 0 falha(s)" e verificação do dmesg)
+
+== 1. Ciclos de insmod/rmmod (10 vezes) ==
+  [ OK ] 10 ciclos sem falhas e sem recursos remanescentes
+...
+== 5. Remoção com dispositivo em uso ==
+  [ OK ] rmmod recusado com descritor aberto
+
+== 6. Descarga final e verificação do kernel ==
+  [ OK ] rmmod final
+  [ OK ] todos os recursos liberados (/dev, /proc, /sys/class, chrdev)
+  [ OK ] dmesg sem BUG/WARNING/Oops (2930 linhas do módulo)
+  [INFO] kmemleak indisponível neste kernel (CONFIG_DEBUG_KMEMLEAK); verificação pulada
+
+Resumo: 22 ok, 0 falha(s)
 ```
+
+Após dez ciclos de carga e descarga, e após o uso intenso descrito acima, o `rmmod` removeu `/dev/semaforo`, `/proc/semaforo`, a classe em `/sys/class` e o número de dispositivo em `/proc/devices`, sem nenhuma mensagem de erro do kernel. Enquanto havia um descritor aberto, o kernel recusou a remoção do módulo, como esperado pelo uso de `owner = THIS_MODULE`. A verificação com `kmemleak` não foi feita porque o kernel de distribuição usado não tem essa opção habilitada.
 
 ### 4.6 Atendimento aos requisitos
 
