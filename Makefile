@@ -1,13 +1,26 @@
 KDIR ?= /lib/modules/$(shell uname -r)/build
 PWD  := $(shell pwd)
 
-.PHONY: all clean load unload
+CC       ?= gcc
+CFLAGS   ?= -Wall -Wextra -Werror -O2
+USER_SRC := user/semaforo_cli.c
+USER_BIN := user/semaforo_cli
 
-all:
+.PHONY: all module user clean load unload
+
+all: module user
+
+module:
 	$(MAKE) -C $(KDIR) M=$(PWD)/kernel modules
+
+user: $(USER_BIN)
+
+$(USER_BIN): $(USER_SRC) kernel/semaforo_ioctl.h
+	$(CC) $(CFLAGS) -I$(PWD)/kernel -o $@ $(USER_SRC)
 
 clean:
 	$(MAKE) -C $(KDIR) M=$(PWD)/kernel clean
+	rm -f $(USER_BIN)
 
 load:
 	@sudo ./scripts/load.sh
