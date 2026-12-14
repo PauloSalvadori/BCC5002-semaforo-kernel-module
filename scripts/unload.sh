@@ -11,7 +11,7 @@ if [[ $EUID -ne 0 ]]; then
     exit 1
 fi
 
-if ! lsmod | grep -q "^${MODULE_NAME} "; then
+if ! grep -q "^${MODULE_NAME} " /proc/modules; then
     echo "Aviso: o módulo '${MODULE_NAME}' não está carregado."
     exit 0
 fi
