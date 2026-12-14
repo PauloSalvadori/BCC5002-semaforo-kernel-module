@@ -15,7 +15,8 @@ Module.symvers
 
 # User-space binaries
 user/*.out
-user/semaforo_cli
+user/cli_semaforo
+user/teste_concorrencia
 
 # Editor / OS files
 .vscode/
