@@ -539,7 +539,7 @@ static int semaforo_open(struct inode *inode, struct file *filp)
 	total = semaforo.total_opens;
 	spin_unlock_irqrestore(&semaforo.state_lock, flags);
 
-	pr_info("dispositivo aberto (ativas=%d, total=%lu)\n", active, total);
+	pr_debug("dispositivo aberto (ativas=%d, total=%lu)\n", active, total);
 	return 0;
 }
 
@@ -554,7 +554,7 @@ static int semaforo_release(struct inode *inode, struct file *filp)
 	active = semaforo.active_opens;
 	spin_unlock_irqrestore(&semaforo.state_lock, flags);
 
-	pr_info("dispositivo fechado (ativas=%d)\n", active);
+	pr_debug("dispositivo fechado (ativas=%d)\n", active);
 	return 0;
 }
 
