@@ -10,14 +10,13 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
-#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 
-#include "semaforo_ioctl.h"
+#include "../kernel/semaforo_ioctl.h"
 
 #define DEVICE_PATH "/dev/semaforo"
 #define IO_BUF_SIZE 1024
