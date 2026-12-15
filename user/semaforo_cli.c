@@ -22,6 +22,7 @@
 #define DEVICE_PATH "/dev/semaforo"
 #define IO_BUF_SIZE 1024
 
+/* Flag alterada pelo handler de SIGINT para encerrar o modo monitor. */
 static volatile sig_atomic_t monitor_active = 1;
 
 static void handle_sigint(int sig)
@@ -59,6 +60,7 @@ static int open_device(int flags)
 	return fd;
 }
 
+/* Converte string decimal estrita para __u32, rejeitando negativos e lixo no fim. */
 static int parse_u32(const char *str, __u32 *out)
 {
 	char *end = NULL;
@@ -113,6 +115,7 @@ static int cmd_status(int fd)
 	return 0;
 }
 
+/* Abre um fd dedicado para garantir leitura completa a partir do início (*ppos=0). */
 static int cmd_raw_read(void)
 {
 	char buf[IO_BUF_SIZE];
@@ -163,6 +166,7 @@ static int cmd_get_durations(int fd)
 	return 0;
 }
 
+/* Configura durações mantendo o campo reservado zerado conforme contrato ioctl. */
 static int cmd_set_durations(int fd, __u32 verde, __u32 amarelo, __u32 vermelho)
 {
 	struct semaforo_duracoes d = {
@@ -214,6 +218,7 @@ static int cmd_write_text(int fd, const char *text)
 	return 0;
 }
 
+/* Consulta o estado periodicamente até o limite de segundos ou Ctrl+C (SIGINT). */
 static int cmd_monitor(int fd, unsigned int seconds)
 {
 	struct sigaction sa;
@@ -286,6 +291,7 @@ static int read_line(char *buf, size_t size)
 	return 0;
 }
 
+/* Loop do menu interativo usando um único fd O_RDWR aberto durante a sessão. */
 static int run_interactive(int fd)
 {
 	char line[128];
@@ -407,6 +413,7 @@ int main(int argc, char **argv)
 		return EXIT_SUCCESS;
 	}
 
+	/* "read" usa apenas O_RDONLY em cmd_raw_read sem exigir escrita no dispositivo. */
 	if (argc == 2 && (strcmp(argv[1], "read") == 0 ||
 			  strcmp(argv[1], "raw") == 0)) {
 		return cmd_raw_read() == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

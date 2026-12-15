@@ -526,6 +526,7 @@ static ssize_t semaforo_handle_write(const char __user *buf, size_t count,
 	return (ssize_t)count;
 }
 
+/* Contabiliza aberturas ativas/totais em /dev/semaforo. */
 static int semaforo_open(struct inode *inode, struct file *filp)
 {
 	unsigned long flags;
@@ -558,6 +559,7 @@ static int semaforo_release(struct inode *inode, struct file *filp)
 	return 0;
 }
 
+/* Lê o snapshot formatado respeitando o deslocamento (*ppos). */
 static ssize_t semaforo_read(struct file *filp, char __user *buf,
 			     size_t count, loff_t *ppos)
 {
@@ -747,6 +749,7 @@ static long semaforo_ioctl_zerar_stats(void)
 	return 0;
 }
 
+/* Ponto de entrada de ioctl: valida magic/número e contabiliza chamadas válidas. */
 static long semaforo_ioctl(struct file *filp, unsigned int cmd,
 			   unsigned long arg)
 {
@@ -820,6 +823,7 @@ static const struct proc_ops semaforo_proc_ops = {
 	.proc_release = single_release,
 };
 
+/* Inicializa primitivas de sincronização, timer, /dev/semaforo e /proc/semaforo. */
 static int __init semaforo_init(void)
 {
 	int ret;

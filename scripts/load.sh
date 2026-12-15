@@ -28,6 +28,7 @@ echo "Carregando módulo ${KO_PATH}..."
 insmod "$KO_PATH"
 
 if [[ -e "$DEV_PATH" ]]; then
+    # Libera leitura/escrita em /dev/semaforo para usuários não-root
     chmod 666 "$DEV_PATH"
     echo "Dispositivo criado em ${DEV_PATH} (permissões ajustadas para 666)."
 else
